@@ -83,6 +83,7 @@ Character selection order: saved `selected_character` if present → `ayumu` if 
 - Pixi's clear-color cache is invalidated in a `prerender` hook; without it the transparent window clears to non-premultiplied white instead of staying transparent.
 - Textures decode through `HTMLImageElement` (`Assets.setPreferences({ preferCreateImageBitmap: false, preferWorkers: false })`) and the model URL is relative; without these, textures fail to load from Tauri's `tauri://` custom protocol in production builds.
 - X11/GTK `outerPosition()` vs `setPosition()` disagree by the invisible frame offset, so `PetController.setOuterPosition()` calibrates the offset once to keep wandering from drifting.
+- PixiJS 8.15+ texture GC (`autoGarbageCollect`) is disabled for the Live2D model's texture sources because `pixi-live2d-display` draws through its own WebGL path and does not update Pixi's new GC bookkeeping; otherwise the model turned into a black silhouette after ~90 seconds.
 
 ## Credits & asset licenses
 
