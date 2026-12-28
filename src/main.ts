@@ -321,7 +321,7 @@ async function boot(): Promise<void> {
       autoDensity: true,
     });
 
-    // Transparency workaround (see docs/RENCANA.md): pixi-live2d-display leaves
+    // Transparency workaround (see private docs PROGRESS.md): pixi-live2d-display leaves
     // gl.clearColor(1,1,1,0) after its clipping-mask pass while Pixi's adaptor cache
     // believes it is [0,0,0,0]. Invalidate the cache before each render so Pixi
     // re-issues gl.clearColor(0,0,0,0).

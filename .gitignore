@@ -12,3 +12,6 @@ zundamon_ja/
 .env.*
 *.log
 .DS_Store
+
+# Private docs (PRD, progress notes)
+.docs/
