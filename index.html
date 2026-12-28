@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comphi</title>
+  <!-- Cubism 4 Core (Live2D runtime). Must load before the module code. -->
+  <script src="vendor/live2dcubismcore.min.js"></script>
+</head>
+<body>
+  <div id="stage">
+    <div id="loading">Memuat karakter…</div>
+  </div>
+
+  <button id="panelToggle" title="Tampilkan/sembunyikan panel tes" aria-label="Toggle panel">⚙</button>
+
+  <aside id="devPanel" hidden>
+    <header>
+      <div>
+        <div class="kicker">Comphi · Tahap 1</div>
+        <strong id="modelName">Memuat…</strong>
+      </div>
+      <button id="panelClose" aria-label="Tutup panel">×</button>
+    </header>
+    <div id="status" class="status">Menyiapkan…</div>
+
+    <section>
+      <h3>Character <small id="characterMeta"></small></h3>
+      <div class="char-row">
+        <select id="characterSelect" aria-label="Pilih karakter"></select>
+        <button id="refreshCharacters" class="icon-btn" title="Muat ulang daftar karakter" aria-label="Refresh karakter">↻</button>
+      </div>
+      <div id="charactersPath" class="path-hint"></div>
+    </section>
+
+    <section>
+      <h3>State <small id="stateNow"></small></h3>
+      <div id="states" class="chips"></div>
+    </section>
+
+    <div class="row-actions">
+      <button id="randomBtn" class="btn accent">Random reaksi</button>
+      <button id="resetBtn" class="btn">Reset ekspresi</button>
+    </div>
+
+    <section>
+      <h3>Motions <small id="motionCount"></small></h3>
+      <div id="motions" class="chips"></div>
+    </section>
+    <section>
+      <h3>Expressions <small id="expressionCount"></small></h3>
+      <div id="expressions" class="chips"></div>
+    </section>
+    <footer>
+      <span id="perf">FPS –</span>
+      <span id="renderer">WebGL –</span>
+      <span id="size"></span>
+    </footer>
+  </aside>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

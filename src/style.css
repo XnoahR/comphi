@@ -1,0 +1,241 @@
+:root {
+  --accent: #c94f3d;
+  --accent-deep: #a83c2c;
+  --card: rgba(28, 22, 17, 0.92);
+  --card-line: rgba(255, 255, 255, 0.12);
+  --ink: #f4eee2;
+  --muted: #b9ad9c;
+  --chip: rgba(255, 255, 255, 0.06);
+  --chip-hover: rgba(255, 255, 255, 0.14);
+  --ui: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--ui);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  background: transparent;
+}
+
+#stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+}
+
+#loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#loading.error {
+  color: #ffb4a8;
+  border-color: rgba(255, 120, 100, 0.4);
+  white-space: normal;
+  max-width: 80%;
+  text-align: center;
+  line-height: 1.5;
+  border-radius: 12px;
+}
+
+#panelToggle {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--card-line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+}
+#panelToggle:hover { color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+
+#devPanel {
+  position: fixed;
+  left: 12px;
+  top: 50px;
+  width: 296px;
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.38);
+  padding: 12px;
+  z-index: 9;
+  backdrop-filter: blur(10px);
+}
+#devPanel[hidden] { display: none; }
+
+#devPanel header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#devPanel .kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #f0a18f;
+  margin-bottom: 2px;
+}
+#devPanel header strong { font-size: 13px; font-weight: 650; }
+#devPanel header button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+#devPanel header button:hover { background: var(--chip); color: #fff; }
+
+.status {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--chip);
+  margin-bottom: 9px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.status.ok { color: #9fe0b5; }
+.status.error { color: #ffb4a8; }
+
+.row-actions { display: flex; gap: 6px; margin-bottom: 12px; }
+
+.btn {
+  flex: 1;
+  border: 1px solid var(--card-line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:hover { background: var(--chip); }
+.btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.accent:hover { background: var(--accent-deep); }
+
+#devPanel section { margin-bottom: 11px; }
+#devPanel h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+#devPanel h3 small { font-weight: 500; letter-spacing: 0; font-size: 10px; opacity: 0.6; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chips button {
+  border: 1px solid var(--card-line);
+  background: var(--chip);
+  color: #e4dacb;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chips button:hover { background: var(--chip-hover); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
+.chips button.active { background: rgba(201, 79, 61, 0.28); border-color: var(--accent); color: #ffd9d1; }
+.chips button.pose { background: transparent; border-style: dashed; }
+.chips button.active { background: rgba(201, 79, 61, 0.28); border-color: var(--accent); color: #ffd9d1; }
+
+.char-row { display: flex; gap: 6px; align-items: center; }
+.char-row select {
+  flex: 1;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  color-scheme: dark;
+  border: 1px solid var(--card-line);
+  background-color: rgba(255, 255, 255, 0.06);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b9ad9c' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 6px 26px 6px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.char-row select option { background: #1c1611; color: #f4eee2; }
+.char-row select:focus { border-color: var(--accent); }
+.char-row .icon-btn {
+  width: 30px; height: 30px; flex: none; border-radius: 9px; border: 1px solid var(--card-line);
+  background: var(--chip); color: var(--ink); font-size: 14px; cursor: pointer;
+}
+.char-row .icon-btn:hover { background: var(--chip-hover); }
+.path-hint {
+  margin-top: 5px;
+  font-size: 9.5px;
+  color: var(--muted);
+  line-height: 1.4;
+  word-break: break-all;
+  opacity: .85;
+}
+.path-hint:empty { display: none; }
+
+#devPanel footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--card-line);
+  font-size: 10px;
+  color: var(--muted);
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
