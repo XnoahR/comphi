@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,54 +9,15 @@
 </head>
 <body>
   <div id="stage">
-    <div id="loading">Memuat karakter…</div>
+    <div id="loading">Loading character…</div>
   </div>
 
-  <button id="panelToggle" title="Tampilkan/sembunyikan panel tes" aria-label="Toggle panel">⚙</button>
-
-  <aside id="devPanel" hidden>
-    <header>
-      <div>
-        <div class="kicker">Comphi · Tahap 1</div>
-        <strong id="modelName">Memuat…</strong>
-      </div>
-      <button id="panelClose" aria-label="Tutup panel">×</button>
-    </header>
-    <div id="status" class="status">Menyiapkan…</div>
-
-    <section>
-      <h3>Character <small id="characterMeta"></small></h3>
-      <div class="char-row">
-        <select id="characterSelect" aria-label="Pilih karakter"></select>
-        <button id="refreshCharacters" class="icon-btn" title="Muat ulang daftar karakter" aria-label="Refresh karakter">↻</button>
-      </div>
-      <div id="charactersPath" class="path-hint"></div>
-    </section>
-
-    <section>
-      <h3>State <small id="stateNow"></small></h3>
-      <div id="states" class="chips"></div>
-    </section>
-
-    <div class="row-actions">
-      <button id="randomBtn" class="btn accent">Random reaksi</button>
-      <button id="resetBtn" class="btn">Reset ekspresi</button>
-    </div>
-
-    <section>
-      <h3>Motions <small id="motionCount"></small></h3>
-      <div id="motions" class="chips"></div>
-    </section>
-    <section>
-      <h3>Expressions <small id="expressionCount"></small></h3>
-      <div id="expressions" class="chips"></div>
-    </section>
-    <footer>
-      <span id="perf">FPS –</span>
-      <span id="renderer">WebGL –</span>
-      <span id="size"></span>
-    </footer>
-  </aside>
+  <button id="settingsBtn" title="Settings" aria-label="Open settings">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </svg>
+  </button>
 
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -2,7 +2,7 @@
 
 A desktop companion for reading light novels: a chibi Live2D character that lives on your desktop, and (planned for Stage 2+) helps translate and explain the nuance of text you are reading through a compact bubble or a chatbox.
 
-**Status: Stage 1** — desktop pet with custom Live2D characters (default: Ayumu mascot when installed, Zundamon fallback), character state machine, auto-wander, drag, click reactions, and persisted settings. Text capture, LLM providers, and chat UI are planned for Stages 2–3.
+**Status: Stage 2a** — desktop pet with custom Live2D characters (default: Ayumu mascot when installed, Zundamon fallback), character state machine, auto-wander, drag, click reactions, persisted settings, select-text + global hotkey → LLM bubble (streaming) with selectable language pairs, and a separate tabbed Settings window with provider/model management (OpenCode auto-read or custom OpenAI-compatible provider with `/models` auto-fetch). Screenshot OCR and chat UI are next.
 
 ## Stack
 
@@ -14,9 +14,12 @@ A desktop companion for reading light novels: a chibi Live2D character that live
 
 ```bash
 sudo apt update && sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
-  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev build-essential \
+  xclip
 rustup update stable   # Tauri dependency chain currently needs rustc >= 1.97
 ```
+
+`xclip` (or `xsel`) is used to read the selected text on X11.
 
 ## Development
 
@@ -34,11 +37,25 @@ bun run tauri build --debug --no-bundle
 
 ## Using Comphi
 
-- The pet window is a transparent, frameless, always-on-top desktop overlay.
+- The pet window is a transparent, frameless, always-on-top desktop overlay with a clean frame: just the character and a settings gear in the top-right corner.
 - **Drag** the window to move the character; **click** the character for a reaction.
 - The character wanders along the monitor work area when idle.
-- Window position and the selected character are saved in `~/.config/com.raychi.comphi/config.json`.
-- Click the gear button (top-left) to open the dev panel: character picker, state buttons (`idle`, `walk`, `think`, `talk`, `listen`, `sleep`), motion/expression testers, and the custom characters folder path. The panel is hidden by default.
+- Window position, selected character, Hotkey/capture/language and model settings are saved in `~/.config/com.raychi.comphi/config.json`.
+- Click the **gear button (top-right)** to open the separate **Settings** window with four tabs:
+  - **General** — global hotkey, capture mode (`Select text + hotkey` / `Screenshot OCR`), language pair, `Test capture`, `Close bubble`, model summary.
+  - **Character** — character picker + custom folder path, state buttons (`Idle`, `Walk`, `Think`, `Talk`, `Listen`, `Sleep`), `Random reaction` / `Reset expression`, motions and expressions.
+  - **Model** — provider preset (`OpenCode (auto-read)` or `Custom OpenAI-compatible`), Base URL, API key (masked; stored locally with `600` permissions when typed), `Check & load models` which calls `GET {base_url}/models` and populates the searchable model list, `Save model`, and `Reset to OpenCode`.
+  - **About** — version, shortcuts, character credit, repository link.
+
+### Translate a selection (Stage 2a)
+
+1. Select text in any app (for example Yatsu Reader) — Comphi reads the X11 PRIMARY selection, falling back to the clipboard.
+2. Press the global hotkey (default `Ctrl+Shift+K`; change it in **Settings → General** and click **Set**).
+3. Comphi opens the bubble panel next to the character and streams the translation + nuance notes from the configured model.
+4. The **language pair** dropdown switches the translation target and nuance language (Japanese → English, Japanese → Indonesian, Indonesian → English, Indonesian → Japanese, English → Indonesian, English → Japanese).
+5. **Test capture** in Settings triggers the same capture flow without the hotkey.
+
+By default the LLM is resolved from the local OpenCode setup: Comphi reads the active `model` and provider `baseURL` from `~/.config/opencode/opencode.json` and the API key from `~/.local/share/opencode/auth.json` (or `provider.<name>.options.apiKey`). The **Model** tab can override this with a custom OpenAI-compatible provider: it fetches the provider's `/models` list automatically from the Base URL + API key, saves the selected model, and stores typed API keys only in Comphi's local config (never in the repository). `Reset to OpenCode` clears those overrides.
 
 ## Custom characters
 

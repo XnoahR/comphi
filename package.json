@@ -12,6 +12,7 @@
   "dependencies": {
     "@jannchie/pixi-live2d-display": "^1.4.0",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-global-shortcut": "^2.4.1",
     "pixi.js": "^8.24.0"
   },
   "devDependencies": {

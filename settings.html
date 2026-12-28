@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comphi Settings</title>
+</head>
+<body>
+  <main id="settingsCard" class="settings-card">
+    <header class="s-head" data-tauri-drag-region>
+      <div data-tauri-drag-region>
+        <div class="kicker" data-tauri-drag-region>Comphi</div>
+        <h1 data-tauri-drag-region>Settings</h1>
+      </div>
+      <button class="icon-btn" id="closeSettings" title="Close" aria-label="Close settings">×</button>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Settings tabs">
+      <button class="tab active" data-tab="general" role="tab"><span class="dot"></span>General</button>
+      <button class="tab" data-tab="character" role="tab">Character</button>
+      <button class="tab" data-tab="model" role="tab">Model</button>
+      <button class="tab" data-tab="about" role="tab">About</button>
+    </nav>
+
+    <div id="statusStrip" class="status-strip" hidden></div>
+
+    <div class="tab-panels">
+      <!-- GENERAL -->
+      <section class="tab-panel" id="panel-general" role="tabpanel">
+        <div class="card">
+          <h2>Capture &amp; translate</h2>
+          <div class="row">
+            <input id="hotkeyInput" class="text-input" aria-label="Global hotkey" placeholder="Ctrl+Shift+K" autocomplete="off" spellcheck="false">
+            <button id="applyHotkeyBtn" class="btn">Set</button>
+          </div>
+          <div class="hint">Global shortcut for capturing selected text. Type a shortcut and click Set.</div>
+          <div class="row" style="margin-top:10px">
+            <select id="captureModeSelect" aria-label="Capture mode">
+              <option value="select">Select text + hotkey</option>
+              <option value="ocr">Screenshot OCR</option>
+            </select>
+          </div>
+          <div class="row">
+            <select id="languagePairSelect" aria-label="Language pair">
+              <option value="ja-en">Japanese → English</option>
+              <option value="ja-id">Japanese → Indonesian</option>
+              <option value="id-en">Indonesian → English</option>
+              <option value="id-ja">Indonesian → Japanese</option>
+              <option value="en-id">English → Indonesian</option>
+              <option value="en-ja">English → Japanese</option>
+            </select>
+          </div>
+          <div class="row actions" style="margin-top:10px">
+            <button id="testCaptureBtn" class="btn primary">Test capture</button>
+            <button id="closeBubbleBtn" class="btn">Close bubble</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Model</h2>
+          <div class="row" style="flex-wrap:wrap">
+            <span class="pill"><b id="generalModelName">…</b></span>
+            <span class="pill" id="generalModelSource">via OpenCode</span>
+          </div>
+          <div class="hint">Provider, base URL, API key and model are configured in the <b>Model</b> tab.</div>
+          <div class="row actions" style="margin-top:10px">
+            <button id="openModelTabBtn" class="btn">Manage model…</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHARACTER -->
+      <section class="tab-panel" id="panel-character" role="tabpanel" hidden>
+        <div class="card">
+          <h2>Character <small id="characterMeta"></small></h2>
+          <div class="row">
+            <select id="characterSelect" aria-label="Character"></select>
+            <button class="square-btn" id="refreshCharacters" title="Reload characters" aria-label="Reload characters">↻</button>
+          </div>
+          <div id="charactersPath" class="hint"></div>
+        </div>
+
+        <div class="card">
+          <h2>State <small id="stateNow"></small></h2>
+          <div id="states" class="chips"></div>
+          <div class="row actions" style="margin-top:11px">
+            <button id="randomBtn" class="btn primary">Random reaction</button>
+            <button id="resetBtn" class="btn">Reset expression</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Motions <small id="motionCount"></small></h2>
+          <div class="chips scroll" id="motions"></div>
+        </div>
+
+        <div class="card">
+          <h2>Expressions <small id="expressionCount"></small></h2>
+          <div class="chips scroll" id="expressions"></div>
+        </div>
+      </section>
+
+      <!-- MODEL -->
+      <section class="tab-panel" id="panel-model" role="tabpanel" hidden>
+        <div class="card">
+          <h2>Provider</h2>
+          <div class="row">
+            <select id="providerPreset" aria-label="Provider source">
+              <option value="opencode">OpenCode (auto-read)</option>
+              <option value="custom">Custom OpenAI-compatible</option>
+            </select>
+          </div>
+          <div class="row" style="margin-top:9px">
+            <input class="text-input" id="baseUrlInput" aria-label="Base URL" placeholder="https://api.example.com/v1" spellcheck="false">
+          </div>
+          <div class="row">
+            <input class="text-input" id="apiKeyInput" type="password" aria-label="API key" placeholder="API key" autocomplete="off">
+            <button class="square-btn" id="toggleKeyBtn" title="Show / hide API key" aria-label="Show or hide API key">👁</button>
+          </div>
+          <div class="hint" id="keyHint">Leave the API key empty to keep the saved key or read it from OpenCode.</div>
+          <div class="row actions" style="margin-top:10px">
+            <button class="btn primary" id="checkModelsBtn">Check &amp; load models</button>
+            <button class="btn" id="resetProviderBtn">Reset to OpenCode</button>
+          </div>
+          <div id="providerStatus" class="status" style="margin-top:10px">Waiting…</div>
+        </div>
+
+        <div class="card">
+          <h2>Model <small id="modelCount"></small></h2>
+          <input class="text-input" id="modelSearch" placeholder="Search models…" aria-label="Search models" style="width:100%;margin-bottom:8px">
+          <div class="model-list" id="modelList"></div>
+          <div class="hint" id="modelSelectedHint">No model selected.</div>
+          <div class="row actions" style="margin-top:10px">
+            <button class="btn primary" id="saveModelBtn">Save model</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>How it works</h2>
+          <p style="margin:0;font-size:12px;line-height:1.6;color:#3c342c">Enter the provider <b>Base URL</b> and <b>API key</b>, then press <b>Check &amp; load models</b>. Comphi calls <code>GET {base_url}/models</code> automatically and fills the list above — pick a model and save.</p>
+        </div>
+      </section>
+
+      <!-- ABOUT -->
+      <section class="tab-panel" id="panel-about" role="tabpanel" hidden>
+        <div class="card">
+          <h2>Comphi</h2>
+          <p style="margin:0;font-size:12.5px;line-height:1.6;color:#3c342c">A desktop companion for reading light novels. Select text + hotkey → streamed translation &amp; nuance bubble.</p>
+          <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:6px">
+            <span class="pill">v0.1.0</span>
+            <span class="pill">Tauri v2</span>
+            <span class="pill">PixiJS 8 · Live2D</span>
+            <span class="pill">X11 / WebKitGTK</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Shortcuts &amp; gestures</h2>
+          <dl class="info-grid">
+            <dt><span class="kbd">Ctrl+Shift+K</span></dt><dd>Translate selected text (configurable in General).</dd>
+            <dt>Click character</dt><dd>Random reaction (motion + expression).</dd>
+            <dt>Drag</dt><dd>Move the pet anywhere on the desktop.</dd>
+            <dt>Gear button</dt><dd>Open or focus this settings window.</dd>
+          </dl>
+        </div>
+
+        <div class="card">
+          <h2>Character credit</h2>
+          <p style="margin:0;font-size:12px;line-height:1.55;color:#3c342c"><b>Zundamon</b> — illustration by 坂本アヒル · modeling by Live2D Inc.<br>Live2D Free Material License (sample data). Individuals and small businesses may use it commercially; see <code>public/models/zundamon/ReadMe.txt</code>.</p>
+        </div>
+
+        <div class="card">
+          <h2>Repository</h2>
+          <div class="row"><span class="pill"><b>github.com/XnoahR/comphi</b></span><span class="pill">branch dev</span></div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="s-foot">
+      <span id="perf">FPS –</span>
+      <span id="renderer">WebGL –</span>
+      <span id="size"></span>
+    </footer>
+  </main>
+  <script type="module" src="/src/settings.ts"></script>
+</body>
+</html>

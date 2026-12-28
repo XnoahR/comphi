@@ -1,14 +1,24 @@
 {
   "identifier": "default",
-  "description": "Default capability for the Comphi pet window",
-  "windows": ["pet"],
+  "description": "Default capability for Comphi windows",
+  "windows": ["pet", "panel", "settings"],
   "permissions": [
     "core:default",
+    "core:event:allow-emit",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "core:window:allow-start-dragging",
     "core:window:allow-set-position",
     "core:window:allow-outer-position",
     "core:window:allow-outer-size",
     "core:window:allow-current-monitor",
-    "core:window:allow-primary-monitor"
+    "core:window:allow-primary-monitor",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-center",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-is-registered"
   ]
 }

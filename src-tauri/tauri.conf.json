@@ -23,6 +23,36 @@
         "resizable": false,
         "center": true,
         "shadow": false
+      },
+      {
+        "label": "panel",
+        "title": "Comphi Panel",
+        "url": "panel.html",
+        "width": 424,
+        "height": 470,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false
+      },
+      {
+        "label": "settings",
+        "title": "Comphi Settings",
+        "url": "settings.html",
+        "width": 566,
+        "height": 640,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false
       }
     ],
     "security": {

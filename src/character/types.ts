@@ -56,9 +56,56 @@ export interface AppConfig {
   selected_character?: string | null;
   window_x?: number | null;
   window_y?: number | null;
+  hotkey?: string | null;
+  capture_mode?: string | null;
+  language_pair?: string | null;
+  model?: string | null;
 }
 
 export interface ReactionInfo {
   motion?: string;
   expression?: string;
+}
+
+export interface CharacterOption {
+  id: string;
+  name: string;
+  source: 'builtin' | 'custom';
+}
+
+export interface SettingsSnapshot {
+  status: string;
+  statusClass: string;
+  characters: CharacterOption[];
+  selectedCharacterId: string | null;
+  characterName: string;
+  credit: string;
+  charactersDir: string | null;
+  states: { id: CharacterStateName; label: string; active: boolean }[];
+  stateNow: string;
+  motions: string[];
+  expressions: string[];
+  activeMotion: string | null;
+  activeExpression: string | null;
+  hotkey: string;
+  captureMode: string;
+  languagePair: string;
+  perf: string;
+  renderer: string;
+  size: string;
+}
+
+export interface SettingsAction {
+  type: string;
+  [key: string]: unknown;
+}
+
+export interface ModelSettingsInfo {
+  provider: string;
+  baseUrl: string;
+  model: string;
+  modelFull: string;
+  hasKey: boolean;
+  keySource: string;
+  preset: string;
 }

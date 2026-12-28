@@ -250,7 +250,9 @@ export class PetController {
         this.finishWalk();
         return;
       }
-      this.character.setFacing(targetX >= currentX ? 1 : -1);
+      // NOTE: do not mirror the Live2D model with a negative scale here. In WebKitGTK,
+      // Live2D rendering becomes invisible once scale.x is negative, so the character
+      // keeps its normal orientation while wandering.
       const duration = Math.max(700, Math.min(5500, (distance / 0.075)));
       const started = performance.now();
       this.walking = true;

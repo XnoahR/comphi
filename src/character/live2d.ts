@@ -64,6 +64,13 @@ export class Live2DCharacter {
 
     model.eventMode = 'static';
     model.cursor = 'pointer';
+    // PixiJS 8.15+ garbage-collects unused texture sources after ~60-90s. Live2D draws
+    // through its own raw WebGL path, so Pixi never marks these textures as recently used;
+    // after the first GC sweep the model turned into a black silhouette. Keep the model's
+    // textures alive for as long as the model exists.
+    for (const texture of model.textures ?? []) {
+      if (texture?.source) texture.source.autoGarbageCollect = false;
+    }
     app.stage.addChild(model);
     this.ensureManifestDefaults();
   }
@@ -151,7 +158,7 @@ export class Live2DCharacter {
     this.model.scale.set(this.baseScale * direction, this.baseScale);
   }
 
-  fit(width: number, height: number): void {
+  fit(width: number, height: number, offsetX = 0): void {
     const tuning = this.manifest.tuning || {};
     const tuningScale = tuning.scale ?? 1;
     this.model.scale.set(1, 1);
@@ -161,7 +168,7 @@ export class Live2DCharacter {
     this.model.anchor.set(0.5, 0.5);
     this.model.scale.set(this.baseScale * this.facing, this.baseScale);
     this.model.position.set(
-      width / 2 + (tuning.offsetX ?? 0),
+      offsetX + width / 2 + (tuning.offsetX ?? 0),
       height / 2 + (tuning.offsetY ?? 0),
     );
   }

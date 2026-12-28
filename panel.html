@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comphi Bubble</title>
+</head>
+<body>
+  <main id="bubbleCard" class="bubble-card" data-state="idle">
+    <header class="b-head">
+      <span class="b-kicker">Translation &amp; nuance</span>
+      <span class="b-chip" id="langChip">JA → EN</span>
+      <button class="icon-btn" id="closeBtn" title="Close" aria-label="Close bubble">×</button>
+    </header>
+
+    <div class="b-scroll">
+      <blockquote class="b-quote" id="quoteText">Select text wherever you read, then press the hotkey.</blockquote>
+
+      <div id="errorBox" class="b-error" hidden></div>
+
+      <section class="b-section">
+        <div class="b-label">Translation</div>
+        <div class="b-translation" id="translationText"><span class="spinner">Waiting…</span></div>
+      </section>
+
+      <section class="b-section" id="nuanceSection" hidden>
+        <div class="b-label">Nuance</div>
+        <ul class="b-nuance" id="nuanceList"></ul>
+      </section>
+    </div>
+
+    <footer class="b-foot">
+      <button class="btn primary" id="copyBtn" disabled>Copy</button>
+      <button class="btn" id="dismissBtn">Close</button>
+      <span class="b-model" id="modelLabel"></span>
+    </footer>
+  </main>
+  <script type="module" src="/src/panel.ts"></script>
+</body>
+</html>

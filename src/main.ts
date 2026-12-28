@@ -1,5 +1,10 @@
 import { Application, Assets, Ticker } from 'pixi.js';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { emit, listen } from '@tauri-apps/api/event';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { currentMonitor, getCurrentWindow, primaryMonitor } from '@tauri-apps/api/window';
+import { PhysicalPosition } from '@tauri-apps/api/dpi';
+import { register as registerShortcut, unregister as unregisterShortcut } from '@tauri-apps/plugin-global-shortcut';
 import './style.css';
 import {
   CHARACTER_STATES,
@@ -8,38 +13,25 @@ import {
   type CharacterSource,
   type CharacterStateName,
   type CharacterSummary,
+  type ModelSettingsInfo,
   type ReactionInfo,
+  type SettingsAction,
+  type SettingsSnapshot,
 } from './character/types';
 import { listCharacters, loadCharacter, pickCharacterId, BUILTIN_ID } from './character/manifest';
 import { createLive2DCharacter, type Live2DCharacter } from './character/live2d';
 import { PetController } from './character/controller';
 
 const STORAGE_KEY = 'comphi.config';
+const DEFAULT_HOTKEY = 'Ctrl+Shift+K';
+const DEFAULT_CAPTURE_MODE = 'select';
+const DEFAULT_LANGUAGE_PAIR = 'ja-en';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const stageEl = $('stage');
 const loadingEl = $('loading');
-const panelEl = $('devPanel');
-const panelToggle = $<HTMLButtonElement>('panelToggle');
-const panelClose = $<HTMLButtonElement>('panelClose');
-const statusEl = $('status');
-const modelNameEl = $('modelName');
-const characterSelect = $<HTMLSelectElement>('characterSelect');
-const refreshCharactersBtn = $<HTMLButtonElement>('refreshCharacters');
-const characterMetaEl = $('characterMeta');
-const charactersPathEl = $('charactersPath');
-const statesEl = $('states');
-const stateNowEl = $('stateNow');
-const motionsEl = $('motions');
-const expressionsEl = $('expressions');
-const motionCountEl = $('motionCount');
-const expressionCountEl = $('expressionCount');
-const perfEl = $('perf');
-const rendererEl = $('renderer');
-const sizeEl = $('size');
-const randomBtn = $<HTMLButtonElement>('randomBtn');
-const resetBtn = $<HTMLButtonElement>('resetBtn');
+const settingsBtn = $<HTMLButtonElement>('settingsBtn');
 
 let app: Application | null = null;
 let canvasEl: HTMLCanvasElement | null = null;
@@ -51,9 +43,30 @@ let charactersDir: string | null = null;
 let config: AppConfig = {};
 let switching = false;
 
+let registeredHotkey: string | null = null;
+let panelWindow: WebviewWindow | null = null;
+let settingsWindow: WebviewWindow | null = null;
+let settingsPositioned = false;
+let capturing = false;
+let modelInfo: ModelSettingsInfo | null = null;
+
+let statusText = 'Starting…';
+let statusClass = '';
+let activeState: CharacterStateName = 'idle';
+let activeMotion: string | null = null;
+let activeExpression: string | null = null;
+let perfText = 'FPS –';
+let rendererText = 'WebGL –';
+let sizeText = '';
+
+// ---------------------------------------------------------------------------
+// Status + snapshot for the settings window
+// ---------------------------------------------------------------------------
+
 function setStatus(text: string, cls = ''): void {
-  statusEl.textContent = text;
-  statusEl.className = 'status' + (cls ? ' ' + cls : '');
+  statusText = text;
+  statusClass = cls;
+  emitSettingsState();
 }
 
 function fail(message: string, err?: unknown): void {
@@ -64,8 +77,43 @@ function fail(message: string, err?: unknown): void {
   setStatus(message, 'error');
 }
 
+function isCharacterState(value: unknown): value is CharacterStateName {
+  return typeof value === 'string' && (CHARACTER_STATES as string[]).includes(value);
+}
+
+function emitPerf(): void {
+  if (!isTauri()) return;
+  void emit('settings:perf', { perf: perfText, renderer: rendererText, size: sizeText });
+}
+
+function emitSettingsState(): void {
+  if (!isTauri()) return;
+  const snapshot: SettingsSnapshot = {
+    status: statusText,
+    statusClass,
+    characters: summaries.map((c) => ({ id: c.id, name: c.name, source: c.source })),
+    selectedCharacterId: source?.id ?? config.selected_character ?? null,
+    characterName: character?.manifest.name || source?.manifest.name || '',
+    credit: character?.manifest.credit || '',
+    charactersDir,
+    states: CHARACTER_STATES.map((id) => ({ id, label: STATE_LABEL[id], active: id === activeState })),
+    stateNow: STATE_LABEL[activeState],
+    motions: character?.motions ?? [],
+    expressions: character?.expressions ?? [],
+    activeMotion,
+    activeExpression,
+    hotkey: config.hotkey || DEFAULT_HOTKEY,
+    captureMode: currentCaptureMode(),
+    languagePair: currentLanguagePair(),
+    perf: perfText,
+    renderer: rendererText,
+    size: sizeText,
+  };
+  void emit('settings:state', snapshot);
+}
+
 // ---------------------------------------------------------------------------
-// Config (Rust file under app config dir; localStorage fallback in browser)
+// Config (Rust file; only patch our own keys so the settings window can own model keys)
 // ---------------------------------------------------------------------------
 
 async function loadConfig(): Promise<AppConfig> {
@@ -84,10 +132,12 @@ async function loadConfig(): Promise<AppConfig> {
   }
 }
 
-async function saveConfigNow(): Promise<void> {
+async function patchConfig(patch: Partial<AppConfig>): Promise<void> {
+  config = { ...config, ...patch };
   if (isTauri()) {
     try {
-      await invoke('save_config', { config });
+      const updated = await invoke<AppConfig>('patch_config', { patch });
+      config = { ...config, ...updated };
     } catch (err) {
       console.warn('[comphi] gagal menyimpan config', err);
     }
@@ -101,122 +151,304 @@ async function saveConfigNow(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Dev panel UI
+// Model + panel + capture
 // ---------------------------------------------------------------------------
 
-function buildStateControls(): void {
-  statesEl.innerHTML = '';
-  for (const state of CHARACTER_STATES) {
-    const b = document.createElement('button');
-    b.dataset.state = state;
-    b.textContent = STATE_LABEL[state];
-    b.classList.toggle('active', state === 'idle');
-    b.addEventListener('click', () => {
-      if (!controller) return;
-      controller.setState(state);
-    });
-    statesEl.appendChild(b);
+function currentCaptureMode(): 'select' | 'ocr' {
+  return config.capture_mode === 'ocr' ? 'ocr' : DEFAULT_CAPTURE_MODE;
+}
+
+function currentLanguagePair(): string {
+  return config.language_pair || DEFAULT_LANGUAGE_PAIR;
+}
+
+function modelLabel(): string {
+  return modelInfo?.modelFull || config.model || 'OpenCode model';
+}
+
+async function refreshModelInfo(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    modelInfo = await invoke<ModelSettingsInfo>('get_model_settings');
+  } catch (err) {
+    modelInfo = null;
+    console.warn('[comphi] gagal membaca setting model', err);
   }
 }
 
-function markActive(container: HTMLElement, target: HTMLButtonElement, toggle = false): void {
-  container.querySelectorAll('button.active').forEach((el) => {
-    if (el !== target || toggle) el.classList.remove('active');
-  });
-  target.classList.add('active');
+async function getPanelWindow(): Promise<WebviewWindow | null> {
+  if (!isTauri()) return null;
+  if (!panelWindow) panelWindow = await WebviewWindow.getByLabel('panel');
+  return panelWindow;
 }
 
-function highlightMotion(label?: string): void {
-  motionsEl.querySelectorAll('button').forEach((el) => {
-    el.classList.toggle('active', !!label && el.textContent === label);
+async function showPanel(): Promise<WebviewWindow | null> {
+  const panel = await getPanelWindow();
+  if (!panel) return null;
+  try {
+    const petWin = getCurrentWindow();
+    const [pos, petSize, mon] = await Promise.all([
+      petWin.outerPosition(),
+      petWin.outerSize(),
+      currentMonitor().catch(() => null),
+    ]);
+    const monitor = mon ?? (await primaryMonitor().catch(() => null));
+    // Fixed panel window size (see tauri.conf.json); hidden-window outerSize is unreliable.
+    const pw = 424;
+    const ph = 470;
+    let x = pos.x - pw - 8;
+    let y = pos.y + petSize.height - ph - 8;
+    if (monitor?.workArea) {
+      const wa = monitor.workArea;
+      const minX = wa.position.x + 8;
+      const maxX = Math.max(minX, wa.position.x + wa.size.width - pw - 8);
+      const minY = wa.position.y + 8;
+      const maxY = Math.max(minY, wa.position.y + wa.size.height - ph - 8);
+      if (x < minX) x = pos.x + petSize.width + 8;
+      if (x > maxX) x = maxX;
+      if (x < minX) x = minX;
+      y = Math.min(Math.max(y, minY), maxY);
+    }
+    await panel.setPosition(new PhysicalPosition(Math.round(x), Math.round(y))).catch(() => undefined);
+    await panel.show();
+  } catch (err) {
+    console.warn('[comphi] gagal menampilkan panel', err);
+  }
+  return panel;
+}
+
+async function hidePanel(): Promise<void> {
+  const panel = await getPanelWindow();
+  if (panel) await panel.hide().catch(() => undefined);
+}
+
+async function showBubbleError(message: string): Promise<void> {
+  if (!isTauri()) {
+    setStatus(message, 'error');
+    return;
+  }
+  controller?.setState('idle');
+  await showPanel();
+  await emit('bubble:begin', {
+    quote: `Select text in any app, then press ${config.hotkey || DEFAULT_HOTKEY}.`,
+    languagePair: currentLanguagePair(),
+    model: modelLabel(),
   });
+  await emit('bubble:error', { message });
+}
+
+async function runTranslate(text: string): Promise<void> {
+  const pair = currentLanguagePair();
+  // Stop wander first so the panel is positioned next to a stationary pet.
+  controller?.setState('think');
+  if (isTauri()) {
+    await showPanel();
+    await emit('bubble:begin', { quote: text, languagePair: pair, model: modelLabel() });
+  }
+  try {
+    const result = await invoke<string>('translate_text', {
+      payload: { text, languagePair: pair },
+    });
+    if (isTauri()) await emit('bubble:done', { text: result });
+    controller?.setState('talk');
+    window.setTimeout(() => {
+      if (controller?.state === 'talk') controller?.setState('idle');
+    }, 3500);
+    setStatus('Translation finished.', 'ok');
+  } catch (err) {
+    const message = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
+    console.error('[comphi] translate gagal', message);
+    if (isTauri()) await emit('bubble:error', { message });
+    controller?.setState('idle');
+    setStatus('Translation failed: ' + message, 'error');
+  }
+}
+
+async function triggerCapture(): Promise<void> {
+  if (capturing) return;
+  capturing = true;
+  try {
+    if (!isTauri()) {
+      setStatus('Capture is only available in the Tauri app.', 'error');
+      return;
+    }
+    if (currentCaptureMode() === 'ocr') {
+      await showBubbleError('Screenshot OCR is not implemented in this build yet — use Select mode for now.');
+      return;
+    }
+    let text = '';
+    try {
+      text = await invoke<string>('read_selection');
+    } catch (err) {
+      await showBubbleError(typeof err === 'string' ? err : String(err));
+      return;
+    }
+    await runTranslate(text);
+  } finally {
+    capturing = false;
+  }
+}
+
+async function applyHotkey(nextRaw: string, persist = true, silent = false): Promise<boolean> {
+  const next = nextRaw.trim() || DEFAULT_HOTKEY;
+  if (!isTauri()) {
+    config.hotkey = next;
+    return true;
+  }
+  try {
+    if (registeredHotkey) {
+      await unregisterShortcut(registeredHotkey).catch(() => undefined);
+      registeredHotkey = null;
+    }
+    await registerShortcut(next, (event) => {
+      if (event.state === 'Pressed') void triggerCapture();
+    });
+    registeredHotkey = next;
+    if (persist) await patchConfig({ hotkey: next });
+    if (!silent) setStatus(`Hotkey active: ${next}`, 'ok');
+    return true;
+  } catch (err) {
+    const msg = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
+    if (!silent) setStatus('Failed to register hotkey: ' + msg, 'error');
+    const prev = registeredHotkey || config.hotkey || DEFAULT_HOTKEY;
+    if (prev && prev !== next) {
+      try {
+        await registerShortcut(prev, (event) => {
+          if (event.state === 'Pressed') void triggerCapture();
+        });
+        registeredHotkey = prev;
+      } catch {
+        /* ignore restore failure */
+      }
+    }
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings window + actions
+// ---------------------------------------------------------------------------
+
+async function showSettingsWindow(): Promise<void> {
+  if (!isTauri()) return;
+  if (!settingsWindow) settingsWindow = await WebviewWindow.getByLabel('settings');
+  if (!settingsWindow) return;
+  try {
+    if (!settingsPositioned) {
+      await settingsWindow.center();
+      settingsPositioned = true;
+    }
+    await settingsWindow.show();
+    await settingsWindow.setFocus();
+  } catch (err) {
+    console.warn('[comphi] gagal menampilkan settings', err);
+  }
+  await emit('settings:shown');
+  emitSettingsState();
+}
+
+function resetTalkState(): void {
+  if (controller?.state === 'talk' || controller?.state === 'think') controller.setState('idle');
+}
+
+async function handleSettingsAction(action: SettingsAction): Promise<void> {
+  switch (action.type) {
+    case 'apply-hotkey':
+      await applyHotkey(String(action.hotkey ?? ''));
+      break;
+    case 'set-capture-mode':
+      await patchConfig({ capture_mode: action.mode === 'ocr' ? 'ocr' : 'select' });
+      setStatus(`Capture mode: ${currentCaptureMode()}`, 'ok');
+      break;
+    case 'set-language-pair':
+      await patchConfig({ language_pair: String(action.pair || DEFAULT_LANGUAGE_PAIR) });
+      setStatus(`Language: ${currentLanguagePair()}`, 'ok');
+      break;
+    case 'test-capture':
+      void triggerCapture();
+      break;
+    case 'close-bubble':
+      await hidePanel();
+      resetTalkState();
+      break;
+    case 'select-character':
+      if (typeof action.id === 'string' && action.id && action.id !== source?.id) {
+        await loadAndShowCharacter(action.id, false);
+      }
+      break;
+    case 'refresh-characters':
+      await refreshCharacterList();
+      setStatus('Character list reloaded.', 'ok');
+      break;
+    case 'random-reaction':
+      if (controller) highlightReaction(controller.triggerReaction());
+      break;
+    case 'reset-expression':
+      character?.resetExpression();
+      activeExpression = null;
+      emitSettingsState();
+      setStatus('Expression reset.', 'ok');
+      break;
+    case 'set-state':
+      if (isCharacterState(action.state)) controller?.setState(action.state);
+      break;
+    case 'play-motion':
+      if (typeof action.motion === 'string' && character) {
+        character.playMotion(action.motion);
+        activeMotion = action.motion;
+        emitSettingsState();
+      }
+      break;
+    case 'play-expression':
+      if (typeof action.expression === 'string' && character) {
+        character.playExpression(action.expression);
+        activeExpression = action.expression;
+        emitSettingsState();
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Character loading / state callbacks
+// ---------------------------------------------------------------------------
+
+function highlightMotion(label?: string): void {
+  activeMotion = label ?? null;
+  emitSettingsState();
 }
 
 function highlightExpression(name?: string): void {
-  expressionsEl.querySelectorAll('button').forEach((el) => {
-    el.classList.toggle('active', !!name && (el as HTMLButtonElement).dataset.expression === name);
-  });
+  activeExpression = name ?? null;
+  emitSettingsState();
 }
 
 function highlightReaction(info: ReactionInfo): void {
-  if (info.motion) highlightMotion(info.motion);
-  if (info.expression) highlightExpression(info.expression);
+  if (info.motion) activeMotion = info.motion;
+  if (info.expression) activeExpression = info.expression;
+  emitSettingsState();
 }
 
 function onStateChange(state: CharacterStateName, info: ReactionInfo): void {
-  statesEl.querySelectorAll('button').forEach((el) => {
-    el.classList.toggle('active', (el as HTMLButtonElement).dataset.state === state);
-  });
-  stateNowEl.textContent = STATE_LABEL[state];
-  if (info.motion) highlightMotion(info.motion);
-  if (info.expression) highlightExpression(info.expression);
-}
-
-function buildCharacterControls(): void {
-  if (!character) return;
-  const manifest = character.manifest;
-  modelNameEl.textContent = manifest.name || source?.id || 'Karakter';
-  characterMetaEl.textContent = manifest.credit ? `· ${manifest.credit}` : '';
-  characterMetaEl.title = manifest.credit || '';
-
-  motionCountEl.textContent = `(${character.motions.length})`;
-  expressionCountEl.textContent = `(${character.expressions.length})`;
-
-  motionsEl.innerHTML = '';
-  for (const label of character.motions) {
-    const b = document.createElement('button');
-    b.textContent = label;
-    b.title = `motion ${label}`;
-    b.addEventListener('click', () => {
-      character?.playMotion(label);
-      markActive(motionsEl, b);
-    });
-    motionsEl.appendChild(b);
-  }
-
-  expressionsEl.innerHTML = '';
-  for (const name of character.expressions) {
-    const b = document.createElement('button');
-    b.textContent = name.replace(/^exp_/, '');
-    b.title = name;
-    b.dataset.expression = name;
-    if (name.startsWith('pose_')) b.classList.add('pose');
-    b.addEventListener('click', () => {
-      character?.playExpression(name);
-      markActive(expressionsEl, b, true);
-    });
-    expressionsEl.appendChild(b);
-  }
-
-  if (character.motions.length === 0) motionsEl.textContent = 'Tidak ada motion di model ini.';
-  if (character.expressions.length === 0) expressionsEl.textContent = 'Tidak ada expression di model ini.';
-}
-
-function populateCharacterSelect(selectedId: string | null): void {
-  characterSelect.innerHTML = '';
-  for (const item of summaries) {
-    const option = document.createElement('option');
-    option.value = item.id;
-    option.textContent = item.name + (item.source === 'custom' ? ' (custom)' : '');
-    characterSelect.appendChild(option);
-  }
-  if (selectedId && summaries.some((c) => c.id === selectedId)) {
-    characterSelect.value = selectedId;
-  }
-  charactersPathEl.textContent = charactersDir
-    ? `Custom: ${charactersDir}`
-    : 'Karakter custom: tersedia di aplikasi Tauri';
-  charactersPathEl.title = charactersDir || '';
+  activeState = state;
+  if (info.motion) activeMotion = info.motion;
+  if (info.expression) activeExpression = info.expression;
+  emitSettingsState();
 }
 
 function fitCharacter(): void {
   if (!app || !character) return;
-  character.fit(app.screen.width, app.screen.height);
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  if (app.screen.width !== width || app.screen.height !== height) {
+    app.renderer.resize(width, height);
+  }
+  character.fit(width, height, 0);
+  sizeText = `${width}×${height}`;
+  emitPerf();
 }
-
-// ---------------------------------------------------------------------------
-// Character loading / switching
-// ---------------------------------------------------------------------------
 
 function disposeCurrentCharacter(): void {
   controller?.dispose();
@@ -230,21 +462,19 @@ function disposeCurrentCharacter(): void {
 async function loadAndShowCharacter(id: string, initial: boolean): Promise<void> {
   if (!app || !canvasEl || switching) return;
   switching = true;
-  setStatus(`Memuat ${id}…`);
+  setStatus(`Loading ${id}…`);
   try {
     disposeCurrentCharacter();
+    activeMotion = null;
+    activeExpression = null;
     source = await loadCharacter(id);
     character = await createLive2DCharacter(app, source.modelUrl, source.manifest);
     fitCharacter();
-    buildCharacterControls();
-    characterSelect.value = source.id;
 
     const ctrl = new PetController(character, canvasEl, {
       onStateChange,
       onPositionChange: (x, y) => {
-        config.window_x = x;
-        config.window_y = y;
-        void saveConfigNow();
+        void patchConfig({ window_x: x, window_y: y });
       },
     });
     controller = ctrl;
@@ -255,15 +485,14 @@ async function loadAndShowCharacter(id: string, initial: boolean): Promise<void>
     });
 
     await ctrl.initWindow(config, initial);
-    ctrl.setAutoWander(panelEl.hidden);
+    ctrl.setAutoWander(true);
     ctrl.setState('idle');
 
-    config.selected_character = source.id;
-    void saveConfigNow();
+    await patchConfig({ selected_character: source.id });
 
     loadingEl.hidden = true;
-    setStatus(`${source.manifest.name || source.id} siap — klik untuk reaksi, drag untuk pindah.`, 'ok');
-    console.log('[comphi] karakter dimuat', {
+    setStatus(`${source.manifest.name || source.id} ready — click for reactions, drag to move.`, 'ok');
+    console.log('[comphi] character loaded', {
       id: source.id,
       motions: character.motions.length,
       expressions: character.expressions.length,
@@ -271,22 +500,22 @@ async function loadAndShowCharacter(id: string, initial: boolean): Promise<void>
   } catch (err) {
     console.error('[comphi] gagal memuat karakter', id, err);
     if (id !== BUILTIN_ID && summaries.some((c) => c.id === BUILTIN_ID)) {
-      setStatus(`Gagal memuat '${id}', fallback ke ${BUILTIN_ID}.`, 'error');
+      setStatus(`Failed to load '${id}', falling back to ${BUILTIN_ID}.`, 'error');
       switching = false;
       await loadAndShowCharacter(BUILTIN_ID, initial);
       return;
     }
-    fail('Gagal memuat karakter: ' + (err instanceof Error ? err.message : String(err)), err);
+    fail('Failed to load character: ' + (err instanceof Error ? err.message : String(err)), err);
   } finally {
     switching = false;
   }
 }
 
-async function refreshCharacterList(selectedId?: string | null): Promise<void> {
+async function refreshCharacterList(): Promise<void> {
   const result = await listCharacters();
   summaries = result.characters;
   charactersDir = result.dir;
-  populateCharacterSelect(selectedId ?? source?.id ?? config.selected_character ?? null);
+  emitSettingsState();
 }
 
 // ---------------------------------------------------------------------------
@@ -295,7 +524,7 @@ async function refreshCharacterList(selectedId?: string | null): Promise<void> {
 
 async function boot(): Promise<void> {
   if (!(window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore) {
-    fail('Live2DCubismCore tidak termuat — cek public/vendor/live2dcubismcore.min.js.');
+    fail('Live2DCubismCore did not load — check public/vendor/live2dcubismcore.min.js.');
     return;
   }
 
@@ -339,79 +568,63 @@ async function boot(): Promise<void> {
       },
     });
 
-    sizeEl.textContent = `${window.innerWidth}×${window.innerHeight}`;
+    sizeText = `${window.innerWidth}×${window.innerHeight}`;
     const gl = (app.renderer as unknown as { gl?: WebGL2RenderingContext }).gl;
     if (gl) {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-      rendererEl.textContent = String(renderer).slice(0, 38);
+      const dbgInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      const renderer = dbgInfo ? gl.getParameter(dbgInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      rendererText = String(renderer).slice(0, 38);
     }
 
-    window.addEventListener('resize', () => {
-      if (!app) return;
-      app.renderer.resize(window.innerWidth, window.innerHeight);
-      fitCharacter();
-      sizeEl.textContent = `${window.innerWidth}×${window.innerHeight}`;
-    });
+    window.addEventListener('resize', () => fitCharacter());
 
-    // FPS readout (dev panel).
+    // FPS + footer updates (separate event so the settings panels are not re-rendered every second).
     let frames = 0;
     let last = performance.now();
     app.ticker.add(() => {
       frames++;
       const now = performance.now();
       if (now - last >= 1000) {
-        perfEl.textContent = `${frames} FPS`;
+        perfText = `${frames} FPS`;
         frames = 0;
         last = now;
+        emitPerf();
       }
     });
 
-    // Panel is hidden by default: the pet lives on the desktop, gear reveals dev controls.
-    panelEl.hidden = true;
-    buildStateControls();
-    panelToggle.addEventListener('click', () => {
-      panelEl.hidden = !panelEl.hidden;
-      controller?.setAutoWander(panelEl.hidden);
-    });
-    panelClose.addEventListener('click', () => {
-      panelEl.hidden = true;
-      controller?.setAutoWander(true);
+    settingsBtn.addEventListener('click', () => {
+      void showSettingsWindow();
     });
 
-    randomBtn.addEventListener('click', () => {
-      if (!controller) return;
-      highlightReaction(controller.triggerReaction());
-    });
-    resetBtn.addEventListener('click', () => {
-      character?.resetExpression();
-      expressionsEl.querySelectorAll('button.active').forEach((el) => el.classList.remove('active'));
-      setStatus('Ekspresi di-reset.', 'ok');
-    });
-
-    characterSelect.addEventListener('change', () => {
-      const id = characterSelect.value;
-      if (!id || id === source?.id) return;
-      void loadAndShowCharacter(id, false);
-    });
-    refreshCharactersBtn.addEventListener('click', async () => {
-      await refreshCharacterList();
-      setStatus('Daftar karakter dimuat ulang.', 'ok');
-    });
+    if (isTauri()) {
+      void listen('settings:ready', () => emitSettingsState());
+      void listen<SettingsAction>('settings:action', (event) => {
+        void handleSettingsAction(event.payload);
+      });
+      void listen('settings:model-changed', () => {
+        void refreshModelInfo();
+      });
+      void listen('bubble:closed', resetTalkState);
+    }
 
     config = await loadConfig();
+    config.hotkey = config.hotkey || DEFAULT_HOTKEY;
+    config.capture_mode = config.capture_mode || DEFAULT_CAPTURE_MODE;
+    config.language_pair = config.language_pair || DEFAULT_LANGUAGE_PAIR;
+
     const listed = await listCharacters();
     summaries = listed.characters;
     charactersDir = listed.dir;
     if (summaries.length === 0) {
-      fail('Tidak ada karakter yang bisa dimuat.');
+      fail('No characters available to load.');
       return;
     }
     const initialId = pickCharacterId(config, summaries);
-    populateCharacterSelect(initialId);
+    await refreshModelInfo();
     await loadAndShowCharacter(initialId, true);
+    await applyHotkey(config.hotkey, false, true);
   } catch (err) {
-    fail('Gagal memulai Comphi: ' + (err instanceof Error ? err.message : String(err)), err);
+    fail('Failed to start Comphi: ' + (err instanceof Error ? err.message : String(err)), err);
   }
 }
 
