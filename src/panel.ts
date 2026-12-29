@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './panel.css';
@@ -11,8 +11,13 @@ interface BeginPayload {
 interface DeltaPayload { delta: string; }
 interface DonePayload { text: string; }
 interface ErrorPayload { message: string; }
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
 
 const card = document.getElementById('bubbleCard') as HTMLElement;
+const kicker = document.getElementById('kicker') as HTMLSpanElement;
 const langChip = document.getElementById('langChip') as HTMLSpanElement;
 const quoteText = document.getElementById('quoteText') as HTMLElement;
 const translationText = document.getElementById('translationText') as HTMLDivElement;
@@ -24,13 +29,36 @@ const copyBtn = document.getElementById('copyBtn') as HTMLButtonElement;
 const closeBtn = document.getElementById('closeBtn') as HTMLButtonElement;
 const dismissBtn = document.getElementById('dismissBtn') as HTMLButtonElement;
 
+const translationView = document.getElementById('translationView') as HTMLDivElement;
+const scrollArea = document.getElementById('scrollArea') as HTMLDivElement;
+const chatSection = document.getElementById('chatSection') as HTMLElement;
+const chatThread = document.getElementById('chatThread') as HTMLDivElement;
+const chatError = document.getElementById('chatError') as HTMLDivElement;
+const chatInput = document.getElementById('chatInput') as HTMLInputElement;
+const chatSend = document.getElementById('chatSend') as HTMLButtonElement;
+const clearChatBtn = document.getElementById('clearChatBtn') as HTMLButtonElement;
+
 let rawText = '';
 let finished = false;
 let quote = '';
 let parsed = { translation: '', nuance: [] as string[] };
 
+let mode: 'translate' | 'chat' = 'translate';
+let chatEngaged = false;
+let chatMessages: ChatMessage[] = [];
+let chatStreaming = false;
+let translationBusy = false;
+let pendingText = '';
+let pendingEl: HTMLElement | null = null;
+
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+function errText(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (err instanceof Error) return err.message;
+  return String(err);
 }
 
 function pairLabel(pair: string): string {
@@ -98,6 +126,7 @@ function renderFinal(): void {
 function resetView(): void {
   rawText = '';
   finished = false;
+  parsed = { translation: '', nuance: [] };
   errorBox.hidden = true;
   errorBox.textContent = '';
   translationText.className = 'b-translation streaming';
@@ -108,12 +137,26 @@ function resetView(): void {
   card.dataset.state = 'loading';
 }
 
+// ---------------------------------------------------------------------------
+// Translation flow
+// ---------------------------------------------------------------------------
+
 function handleBegin(payload: BeginPayload): void {
+  mode = 'translate';
+  chatEngaged = false;
+  translationBusy = true;
+  translationView.hidden = false;
+  chatSection.hidden = true;
+  kicker.textContent = 'Translation & nuance';
+  langChip.hidden = false;
+  copyBtn.hidden = false;
   quote = payload.quote || '';
   quoteText.textContent = quote;
   langChip.textContent = pairLabel(payload.languagePair || 'ja-en');
   modelLabel.textContent = payload.model || '';
   resetView();
+  scrollArea.scrollTop = 0;
+  updateComposer();
 }
 
 function handleDelta(payload: DeltaPayload): void {
@@ -124,19 +167,179 @@ function handleDelta(payload: DeltaPayload): void {
 
 function handleDone(payload: DonePayload): void {
   finished = true;
+  translationBusy = false;
   rawText = payload.text || rawText;
   renderFinal();
+  updateComposer();
 }
 
 function handleError(payload: ErrorPayload): void {
   finished = true;
+  translationBusy = false;
   card.dataset.state = 'error';
   translationText.classList.remove('streaming');
   translationText.textContent = '';
   errorBox.hidden = false;
   errorBox.textContent = payload.message || 'Terjadi kesalahan.';
   copyBtn.disabled = true;
+  updateComposer();
 }
+
+// ---------------------------------------------------------------------------
+// Chat flow
+// ---------------------------------------------------------------------------
+
+function renderChat(): void {
+  const messages = chatMessages
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim())
+    .map(
+      (m) =>
+        `<div class="chat-msg ${m.role}"><div class="chat-bubble"><span class="chat-role">${m.role === 'user' ? 'You' : 'Companion'}</span>` +
+        `<div class="msg-text">${esc(m.content)}</div></div></div>`,
+    )
+    .join('');
+  const empty = mode === 'chat' && !messages
+    ? '<div class="chat-empty">Say hi to your reading companion, or ask about a passage.</div>'
+    : '';
+  chatThread.innerHTML = messages + empty;
+  clearChatBtn.hidden = chatMessages.length === 0;
+}
+
+function scrollChatBottom(): void {
+  scrollArea.scrollTop = scrollArea.scrollHeight;
+}
+
+function updateComposer(): void {
+  chatInput.disabled = chatStreaming;
+  chatSend.disabled = chatStreaming || translationBusy || !chatInput.value.trim();
+}
+
+function translationContext(): string | null {
+  if (mode !== 'translate' || !quote) return null;
+  const parts = [`Selected passage:\n${quote}`];
+  if (parsed.translation) parts.push(`Translation:\n${parsed.translation}`);
+  if (parsed.nuance.length) parts.push(`Nuance:\n- ${parsed.nuance.join('\n- ')}`);
+  return parts.join('\n\n');
+}
+
+function enterChatMode(): void {
+  mode = 'chat';
+  chatEngaged = true;
+  translationView.hidden = true;
+  chatSection.hidden = false;
+  kicker.textContent = 'Chat';
+  langChip.hidden = true;
+  copyBtn.hidden = true;
+  chatError.hidden = true;
+  chatError.textContent = '';
+  renderChat();
+  scrollChatBottom();
+  updateComposer();
+  window.setTimeout(() => chatInput.focus(), 40);
+}
+
+async function loadChatHistory(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const history = await invoke<ChatMessage[]>('get_chat_history');
+    chatMessages = (history || []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content?.trim());
+    renderChat();
+  } catch (err) {
+    console.warn('[comphi panel] gagal memuat chat history', err);
+  }
+}
+
+async function sendChat(): Promise<void> {
+  const text = chatInput.value.trim();
+  if (!text || chatStreaming || translationBusy) return;
+  chatInput.value = '';
+  chatError.hidden = true;
+  chatError.textContent = '';
+  chatStreaming = true;
+  chatEngaged = true;
+  if (mode === 'translate') chatSection.hidden = false;
+
+  chatMessages.push({ role: 'user', content: text });
+  renderChat();
+  if (isTauri()) void emit('chat:started');
+
+  const thread = chatThread;
+  thread.querySelector('.chat-empty')?.remove();
+  const el = document.createElement('div');
+  el.className = 'chat-msg assistant streaming';
+  el.innerHTML = '<div class="chat-bubble"><span class="chat-role">Companion</span><div class="msg-text"></div></div>';
+  thread.appendChild(el);
+  pendingEl = el;
+  pendingText = '';
+  scrollChatBottom();
+  updateComposer();
+
+  try {
+    const context = translationContext();
+    const reply = await invoke<string>('send_chat', {
+      payload: { message: text, context },
+    });
+    const finalText = (reply || pendingText).trim() || '(empty reply)';
+    chatMessages.push({ role: 'assistant', content: finalText });
+    pendingEl = null;
+    pendingText = '';
+    renderChat();
+    scrollChatBottom();
+    if (isTauri()) void emit('chat:done');
+  } catch (err) {
+    pendingEl?.remove();
+    pendingEl = null;
+    pendingText = '';
+    chatError.hidden = false;
+    chatError.textContent = errText(err);
+    scrollChatBottom();
+    if (isTauri()) void emit('chat:error');
+  } finally {
+    chatStreaming = false;
+    updateComposer();
+    if (mode === 'chat') chatInput.focus();
+  }
+}
+
+function handleChatDelta(payload: DeltaPayload): void {
+  if (!chatStreaming || !pendingEl) return;
+  pendingText += payload.delta || '';
+  const textEl = pendingEl.querySelector('.msg-text');
+  if (textEl) textEl.textContent = pendingText;
+  scrollChatBottom();
+}
+
+chatInput.addEventListener('input', updateComposer);
+chatInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    void sendChat();
+  }
+});
+chatSend.addEventListener('click', () => void sendChat());
+
+clearChatBtn.addEventListener('click', async () => {
+  if (chatStreaming) return;
+  chatError.hidden = true;
+  chatError.textContent = '';
+  if (isTauri()) {
+    try {
+      await invoke('clear_chat_history');
+      void emit('chat:cleared');
+    } catch (err) {
+      chatError.hidden = false;
+      chatError.textContent = errText(err);
+      return;
+    }
+  }
+  chatMessages = [];
+  renderChat();
+  updateComposer();
+});
+
+// ---------------------------------------------------------------------------
+// Close / copy / events
+// ---------------------------------------------------------------------------
 
 async function closePanel(): Promise<void> {
   if (isTauri()) {
@@ -176,6 +379,14 @@ if (isTauri()) {
   void listen<DeltaPayload>('bubble:delta', (e) => handleDelta(e.payload));
   void listen<DonePayload>('bubble:done', (e) => handleDone(e.payload));
   void listen<ErrorPayload>('bubble:error', (e) => handleError(e.payload));
+  void listen<DeltaPayload>('chat:delta', (e) => handleChatDelta(e.payload));
+  void listen('chat:open', () => enterChatMode());
+  void listen('chat:cleared', () => {
+    chatMessages = [];
+    renderChat();
+    updateComposer();
+  });
+  void loadChatHistory();
 } else {
   // Browser preview (vite dev on /panel.html): show a static sample bubble.
   handleBegin({

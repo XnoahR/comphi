@@ -19,7 +19,13 @@ pub fn run() {
             llm::get_opencode_model_settings,
             llm::fetch_models,
             llm::save_model_settings,
-            llm::reset_model_settings
+            llm::reset_model_settings,
+            llm::get_soul,
+            llm::save_soul,
+            llm::reset_soul,
+            llm::get_chat_history,
+            llm::clear_chat_history,
+            llm::send_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running comphi");

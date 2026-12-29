@@ -6,27 +6,43 @@
   <title>Comphi Bubble</title>
 </head>
 <body>
-  <main id="bubbleCard" class="bubble-card" data-state="idle">
+  <main id="bubbleCard" class="bubble-card" data-state="idle" data-mode="translate">
     <header class="b-head">
-      <span class="b-kicker">Translation &amp; nuance</span>
+      <span class="b-kicker" id="kicker">Translation &amp; nuance</span>
       <span class="b-chip" id="langChip">JA → EN</span>
       <button class="icon-btn" id="closeBtn" title="Close" aria-label="Close bubble">×</button>
     </header>
 
-    <div class="b-scroll">
-      <blockquote class="b-quote" id="quoteText">Select text wherever you read, then press the hotkey.</blockquote>
+    <div class="b-scroll" id="scrollArea">
+      <div id="translationView">
+        <blockquote class="b-quote" id="quoteText">Select text wherever you read, then press the hotkey. Press it with nothing selected to chat.</blockquote>
 
-      <div id="errorBox" class="b-error" hidden></div>
+        <div id="errorBox" class="b-error" hidden></div>
 
-      <section class="b-section">
-        <div class="b-label">Translation</div>
-        <div class="b-translation" id="translationText"><span class="spinner">Waiting…</span></div>
+        <section class="b-section">
+          <div class="b-label">Translation</div>
+          <div class="b-translation" id="translationText"><span class="spinner">Waiting…</span></div>
+        </section>
+
+        <section class="b-section" id="nuanceSection" hidden>
+          <div class="b-label">Nuance</div>
+          <ul class="b-nuance" id="nuanceList"></ul>
+        </section>
+      </div>
+
+      <section class="chat-section" id="chatSection" hidden>
+        <div class="chat-head">
+          <span class="b-label">Chat</span>
+          <button class="link-btn" id="clearChatBtn" title="Clear chat history">Clear chat</button>
+        </div>
+        <div class="chat-thread" id="chatThread"></div>
+        <div id="chatError" class="b-error" hidden></div>
       </section>
+    </div>
 
-      <section class="b-section" id="nuanceSection" hidden>
-        <div class="b-label">Nuance</div>
-        <ul class="b-nuance" id="nuanceList"></ul>
-      </section>
+    <div class="b-compose">
+      <input id="chatInput" class="b-input" type="text" placeholder="Say hi or ask a follow-up…" autocomplete="off" aria-label="Chat message">
+      <button class="btn primary" id="chatSend" disabled>Send</button>
     </div>
 
     <footer class="b-foot">

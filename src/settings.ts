@@ -2,7 +2,13 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './settings.css';
-import type { ModelSettingsInfo, SettingsAction, SettingsSnapshot } from './character/types';
+import type { ModelSettingsInfo, PetVerticalState, SettingsAction, SettingsSnapshot } from './character/types';
+
+interface SoulState {
+  soul: string;
+  path: string;
+  isDefault: boolean;
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -11,6 +17,7 @@ const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.tab'));
 const panels: Record<string, HTMLElement> = {
   general: $('panel-general'),
   character: $('panel-character'),
+  soul: $('panel-soul'),
   model: $('panel-model'),
   about: $('panel-about'),
 };
@@ -22,7 +29,20 @@ const hotkeyInput = $<HTMLInputElement>('hotkeyInput');
 const applyHotkeyBtn = $<HTMLButtonElement>('applyHotkeyBtn');
 const captureModeSelect = $<HTMLSelectElement>('captureModeSelect');
 const languagePairSelect = $<HTMLSelectElement>('languagePairSelect');
+const petSizePicker = $('petSizePicker');
+const petSizeBtns = Array.from(petSizePicker.querySelectorAll<HTMLButtonElement>('button[data-pet-size]'));
+const petYInput = $<HTMLInputElement>('petYInput');
+const petYValue = $('petYValue');
+const framePadXInput = $<HTMLInputElement>('framePadXInput');
+const framePadXValue = $('framePadXValue');
+const framePadYInput = $<HTMLInputElement>('framePadYInput');
+const framePadYValue = $('framePadYValue');
+const dockEnabledToggle = $<HTMLInputElement>('dockEnabledToggle');
+const pomodoroWorkInput = $<HTMLInputElement>('pomodoroWorkInput');
+const pomodoroBreakInput = $<HTMLInputElement>('pomodoroBreakInput');
+const pomodoroSessionsInput = $<HTMLInputElement>('pomodoroSessionsInput');
 const testCaptureBtn = $<HTMLButtonElement>('testCaptureBtn');
+const openChatBtn = $<HTMLButtonElement>('openChatBtn');
 const closeBubbleBtn = $<HTMLButtonElement>('closeBubbleBtn');
 const generalModelName = $('generalModelName');
 const generalModelSource = $('generalModelSource');
@@ -41,6 +61,16 @@ const motionsEl = $('motions');
 const expressionsEl = $('expressions');
 const motionCount = $('motionCount');
 const expressionCount = $('expressionCount');
+
+// Soul
+const soulInput = $<HTMLTextAreaElement>('soulInput');
+const soulPath = $('soulPath');
+const soulStatus = $('soulStatus');
+const saveSoulBtn = $<HTMLButtonElement>('saveSoulBtn');
+const resetSoulBtn = $<HTMLButtonElement>('resetSoulBtn');
+const openChatSoulBtn = $<HTMLButtonElement>('openChatSoulBtn');
+const clearChatHistoryBtn = $<HTMLButtonElement>('clearChatHistoryBtn');
+const chatHistoryStatus = $('chatHistoryStatus');
 
 // Model
 const providerPreset = $<HTMLSelectElement>('providerPreset');
@@ -67,6 +97,8 @@ let models: string[] = [];
 let draftModel = '';
 let activeTab = 'general';
 let modelLoadedOnce = false;
+let soulLoaded = false;
+let petYDragging = false;
 
 function errText(err: unknown): string {
   if (typeof err === 'string') return err;
@@ -100,6 +132,7 @@ function selectTab(name: string): void {
   });
   Object.entries(panels).forEach(([key, panel]) => { panel.hidden = key !== activeTab; });
   if (activeTab === 'model' && !modelLoadedOnce) void loadModelSettings(true);
+  if (activeTab === 'soul' && !soulLoaded) void loadSoul();
 }
 
 tabs.forEach((tab) => tab.addEventListener('click', () => selectTab(tab.dataset.tab || 'general')));
@@ -117,6 +150,17 @@ function renderSnapshot(s: SettingsSnapshot): void {
   if (document.activeElement !== hotkeyInput) hotkeyInput.value = s.hotkey;
   captureModeSelect.value = s.captureMode;
   languagePairSelect.value = s.languagePair;
+  petSizeBtns.forEach((btn) => {
+    const on = btn.dataset.petSize === s.petSize;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  if (document.activeElement !== framePadXInput) paintFramePadX(s.framePadX);
+  if (document.activeElement !== framePadYInput) paintFramePadY(s.framePadY);
+  dockEnabledToggle.checked = s.dockEnabled;
+  if (document.activeElement !== pomodoroWorkInput) pomodoroWorkInput.value = String(s.pomodoroWorkMin);
+  if (document.activeElement !== pomodoroBreakInput) pomodoroBreakInput.value = String(s.pomodoroBreakMin);
+  if (document.activeElement !== pomodoroSessionsInput) pomodoroSessionsInput.value = String(s.pomodoroSessions);
 
   characterMeta.textContent = s.credit ? `· ${s.credit}` : '';
   characterMeta.title = s.credit || '';
@@ -165,7 +209,65 @@ hotkeyInput.addEventListener('keydown', (e) => {
 });
 captureModeSelect.addEventListener('change', () => emitAction({ type: 'set-capture-mode', mode: captureModeSelect.value }));
 languagePairSelect.addEventListener('change', () => emitAction({ type: 'set-language-pair', pair: languagePairSelect.value }));
+petSizePicker.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pet-size]');
+  if (btn?.dataset.petSize) emitAction({ type: 'set-pet-size', size: btn.dataset.petSize });
+});
+dockEnabledToggle.addEventListener('change', () => emitAction({ type: 'set-dock-enabled', enabled: dockEnabledToggle.checked }));
+
+function paintPetY(raw: number): void {
+  const percent = Math.min(100, Math.max(0, Math.round(raw)));
+  petYInput.value = String(percent);
+  petYValue.textContent = `${percent}%`;
+}
+
+function paintFramePadX(raw: number): void {
+  const value = Math.min(120, Math.max(0, Math.round(Number.isFinite(raw) ? raw : 12)));
+  framePadXInput.value = String(value);
+  framePadXValue.textContent = `${value} px`;
+}
+
+function paintFramePadY(raw: number): void {
+  const value = Math.min(120, Math.max(0, Math.round(Number.isFinite(raw) ? raw : 12)));
+  framePadYInput.value = String(value);
+  framePadYValue.textContent = `${value} px`;
+}
+
+let framePadX = 12;
+let framePadY = 12;
+
+function emitFramePadding(): void {
+  framePadX = Math.min(120, Math.max(0, Math.round(Number(framePadXInput.value))));
+  framePadY = Math.min(120, Math.max(0, Math.round(Number(framePadYInput.value))));
+  paintFramePadX(framePadX);
+  paintFramePadY(framePadY);
+  emitAction({ type: 'set-frame-padding', padX: framePadX, padY: framePadY });
+}
+
+framePadXInput.addEventListener('input', emitFramePadding);
+framePadYInput.addEventListener('input', emitFramePadding);
+
+petYInput.addEventListener('pointerdown', () => { petYDragging = true; });
+window.addEventListener('pointerup', () => { petYDragging = false; });
+window.addEventListener('pointercancel', () => { petYDragging = false; });
+petYInput.addEventListener('input', () => {
+  const percent = Math.round(Number(petYInput.value));
+  paintPetY(percent);
+  emitAction({ type: 'set-pet-y', percent });
+});
+function emitPomodoroSettings(): void {
+  emitAction({
+    type: 'set-pomodoro-settings',
+    workMin: Number(pomodoroWorkInput.value),
+    breakMin: Number(pomodoroBreakInput.value),
+    sessions: Number(pomodoroSessionsInput.value),
+  });
+}
+pomodoroWorkInput.addEventListener('change', emitPomodoroSettings);
+pomodoroBreakInput.addEventListener('change', emitPomodoroSettings);
+pomodoroSessionsInput.addEventListener('change', emitPomodoroSettings);
 testCaptureBtn.addEventListener('click', () => emitAction({ type: 'test-capture' }));
+openChatBtn.addEventListener('click', () => emitAction({ type: 'open-chat' }));
 closeBubbleBtn.addEventListener('click', () => emitAction({ type: 'close-bubble' }));
 
 // Character actions
@@ -187,6 +289,80 @@ expressionsEl.addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------------------
+// Soul tab
+// ---------------------------------------------------------------------------
+
+function setSoulStatus(kind: 'ok' | 'error' | 'loading', text: string): void {
+  soulStatus.className = 'status ' + kind;
+  soulStatus.textContent = text;
+}
+
+function applySoulState(state: SoulState): void {
+  soulInput.value = state.soul || '';
+  soulPath.textContent = state.path ? `Saved at: ${state.path}` : '';
+  soulPath.title = state.path || '';
+}
+
+async function loadSoul(force = false): Promise<void> {
+  if (soulLoaded && !force) return;
+  setSoulStatus('loading', 'Loading soul…');
+  try {
+    const state = await invoke<SoulState>('get_soul');
+    applySoulState(state);
+    soulLoaded = true;
+    setSoulStatus('ok', state.isDefault ? 'Using the default soul.' : 'Custom soul loaded.');
+  } catch (err) {
+    setSoulStatus('error', '✕ Failed to load soul: ' + errText(err));
+  }
+}
+
+saveSoulBtn.addEventListener('click', async () => {
+  saveSoulBtn.disabled = true;
+  const label = saveSoulBtn.textContent;
+  saveSoulBtn.textContent = 'Saving…';
+  try {
+    const state = await invoke<SoulState>('save_soul', { soul: soulInput.value });
+    applySoulState(state);
+    setSoulStatus('ok', '● Soul saved.');
+  } catch (err) {
+    setSoulStatus('error', '✕ ' + errText(err));
+  } finally {
+    saveSoulBtn.disabled = false;
+    saveSoulBtn.textContent = label;
+  }
+});
+
+resetSoulBtn.addEventListener('click', async () => {
+  resetSoulBtn.disabled = true;
+  try {
+    const state = await invoke<SoulState>('reset_soul');
+    applySoulState(state);
+    setSoulStatus('ok', '● Reset to the default soul.');
+  } catch (err) {
+    setSoulStatus('error', '✕ ' + errText(err));
+  } finally {
+    resetSoulBtn.disabled = false;
+  }
+});
+
+openChatSoulBtn.addEventListener('click', () => emitAction({ type: 'open-chat' }));
+
+clearChatHistoryBtn.addEventListener('click', async () => {
+  clearChatHistoryBtn.disabled = true;
+  try {
+    await invoke('clear_chat_history');
+    if (isTauri()) void emit('chat:cleared');
+    chatHistoryStatus.className = 'status ok';
+    chatHistoryStatus.textContent = '● Chat history cleared.';
+  } catch (err) {
+    chatHistoryStatus.className = 'status error';
+    chatHistoryStatus.textContent = '✕ Failed to clear chat history: ' + errText(err);
+  } finally {
+    clearChatHistoryBtn.disabled = false;
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Model tab
 // ---------------------------------------------------------------------------
 
@@ -203,7 +379,7 @@ function updateModelSummary(): void {
 
 function updateSelectedHint(): void {
   if (draftModel) {
-    modelSelectedHint.innerHTML = `Selected: <b>${esc(draftModel)}</b> — used for translation &amp; nuance bubble.`;
+    modelSelectedHint.innerHTML = `Selected: <b>${esc(draftModel)}</b> — used for translation, nuance, and chat.`;
   } else {
     modelSelectedHint.textContent = 'No model selected.';
   }
@@ -400,6 +576,10 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') void hideS
 
 if (isTauri()) {
   void listen<SettingsSnapshot>('settings:state', (event) => renderSnapshot(event.payload));
+  void listen<PetVerticalState>('settings:pet-y', (event) => {
+    if (petYDragging) return;
+    paintPetY(event.payload.percent);
+  });
   void listen<{ perf: string; renderer: string; size: string }>('settings:perf', (event) => {
     perfEl.textContent = event.payload.perf;
     rendererEl.textContent = event.payload.renderer;
@@ -408,6 +588,7 @@ if (isTauri()) {
   void listen('settings:shown', () => {
     void emit('settings:ready');
     void loadModelSettings(true);
+    void loadSoul(true);
   });
   void listen('settings:model-changed', () => {
     void invoke<ModelSettingsInfo>('get_model_settings').then((info) => { currentModelInfo = info; updateModelSummary(); }).catch(() => undefined);

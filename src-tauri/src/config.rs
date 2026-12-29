@@ -19,6 +19,22 @@ pub struct AppConfig {
     #[serde(default)]
     pub language_pair: Option<String>,
     #[serde(default)]
+    pub pet_size: Option<String>,
+    #[serde(default)]
+    pub frame_pad_x: Option<u32>,
+    #[serde(default)]
+    pub frame_pad_y: Option<u32>,
+    #[serde(default)]
+    pub dock_enabled: Option<bool>,
+    #[serde(default)]
+    pub idle_wander: Option<bool>,
+    #[serde(default)]
+    pub pomodoro_work_min: Option<u32>,
+    #[serde(default)]
+    pub pomodoro_break_min: Option<u32>,
+    #[serde(default)]
+    pub pomodoro_sessions: Option<u32>,
+    #[serde(default)]
     pub provider: Option<String>,
     #[serde(default)]
     pub base_url: Option<String>,
@@ -28,13 +44,21 @@ pub struct AppConfig {
     pub model: Option<String>,
 }
 
-const ALLOWED_PATCH_KEYS: [&str; 10] = [
+const ALLOWED_PATCH_KEYS: [&str; 18] = [
     "selected_character",
     "window_x",
     "window_y",
     "hotkey",
     "capture_mode",
     "language_pair",
+    "pet_size",
+    "frame_pad_x",
+    "frame_pad_y",
+    "dock_enabled",
+    "idle_wander",
+    "pomodoro_work_min",
+    "pomodoro_break_min",
+    "pomodoro_sessions",
     "provider",
     "base_url",
     "api_key",

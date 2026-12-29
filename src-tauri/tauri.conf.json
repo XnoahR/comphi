@@ -14,13 +14,13 @@
       {
         "label": "pet",
         "title": "Comphi",
-        "width": 340,
-        "height": 430,
+        "width": 279,
+        "height": 326,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
-        "resizable": false,
+        "resizable": true,
         "center": true,
         "shadow": false
       },

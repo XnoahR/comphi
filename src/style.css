@@ -12,9 +12,60 @@ html, body {
   -webkit-user-select: none;
 }
 
+/* Per-preset layout tokens (window sizes live in src/main.ts PET_SIZES). Horizontal/vertical
+   frame padding is set from JS as --frame-pad-x / --frame-pad-y (px per side). */
+html {
+  --char-center-x: 50%;
+  --frame-pad-x: 0px;
+  --frame-pad-y: 0px;
+  --dock-width: 46px;
+  --dock-padding: 3px;
+  --dock-gap: 3px;
+  --dock-radius: 11px;
+  --dock-toggle-h: 24px;
+  --dock-btn-h: 26px;
+  --dock-btn-font: 9.5px;
+  --dock-timer-font: 9px;
+  --dock-gear-size: 13px;
+  --dock-bottom: 6px;
+  --shadow-w: 128px;
+  --shadow-h: 20px;
+  --shadow-bottom: 2px;
+  --chip-font: 9px;
+}
+html[data-pet-size="xs"] {
+  --dock-width: 36px;
+  --dock-padding: 2px;
+  --dock-gap: 2px;
+  --dock-radius: 9px;
+  --dock-toggle-h: 18px;
+  --dock-btn-h: 20px;
+  --dock-btn-font: 7.5px;
+  --dock-timer-font: 7.5px;
+  --dock-gear-size: 10px;
+  --dock-bottom: 5px;
+  --shadow-w: 78px;
+  --shadow-h: 12px;
+  --shadow-bottom: 1px;
+  --chip-font: 7.5px;
+}
+html[data-pet-size="s"] {
+  --dock-bottom: 5px;
+  --shadow-w: 100px;
+  --shadow-h: 16px;
+  --shadow-bottom: 2px;
+}
+html[data-pet-size="l"] {
+  --dock-bottom: 8px;
+  --shadow-w: 160px;
+  --shadow-h: 24px;
+  --shadow-bottom: 3px;
+}
+
 #stage {
   position: fixed;
   inset: 0;
+  z-index: 2;
   background: transparent;
 }
 
@@ -23,7 +74,15 @@ html, body {
   width: 100%;
   height: 100%;
   background: transparent;
+  transform-origin: var(--char-center-x, 50%) 97%;
+  transform: rotate(var(--lift-tilt, 0deg)) scale(var(--lift-sx, 1), var(--lift-sy, 1));
+  will-change: transform;
 }
+
+#stage canvas { cursor: default; }
+#stage canvas.over-character { cursor: pointer; }
+body.dragging #stage canvas { cursor: grabbing; }
+body.studying #stage canvas { cursor: default; }
 
 #loading {
   position: absolute;
@@ -50,27 +109,133 @@ html, body {
   border-radius: 12px;
 }
 
-#settingsBtn {
+/* Ground shadow behind the transparent canvas. */
+.pet-shadow {
   position: fixed;
-  top: 12px;
-  right: 12px;
-  width: 31px;
-  height: 31px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(24, 19, 15, 0.86);
-  color: #e8dfd2;
+  left: var(--char-center-x, 50%);
+  bottom: var(--shadow-bottom);
+  width: var(--shadow-w);
+  height: var(--shadow-h);
+  transform: translateX(-50%) scale(var(--shadow-scale, 1));
+  opacity: var(--shadow-opacity, 0.55);
+  filter: blur(var(--shadow-blur, 5px));
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.34) 45%, rgba(0, 0, 0, 0) 72%);
+  transition: opacity 0.12s linear;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Vertical dock on the right side of the character. */
+.dock {
+  position: fixed;
+  right: calc(6px + var(--frame-pad-x, 0px));
+  bottom: var(--dock-bottom);
+  z-index: 10;
+  width: var(--dock-width);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dock-gap);
+  padding: var(--dock-padding);
+  border-radius: var(--dock-radius);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(24, 19, 15, 0.82);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.dock-toggle {
+  width: 100%;
+  height: var(--dock-toggle-h);
+  flex: none;
+  border: 0;
+  border-radius: calc(var(--dock-radius) - 3px);
+  background: transparent;
+  color: #cfc1ad;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 10;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   padding: 0;
+  transition: background 0.15s, color 0.15s;
 }
-#settingsBtn:hover {
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.5);
+.dock-toggle:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+.dock-toggle svg { width: 10px; height: 10px; display: block; transition: transform 0.18s ease; }
+html[data-pet-size="xs"] .dock-toggle svg { width: 9px; height: 9px; }
+body.bar-off .dock-toggle svg { transform: rotate(180deg); }
+
+.dock-items {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dock-gap);
+  min-height: 0;
+  overflow: hidden;
+  max-height: 260px;
+  opacity: 1;
+  transition: max-height 0.2s ease, opacity 0.14s ease;
 }
-#settingsBtn svg { display: block; }
+body.bar-off .dock-items {
+  max-height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dock-btn {
+  height: var(--dock-btn-h);
+  border: 0;
+  border-radius: calc(var(--dock-radius) - 3px);
+  background: transparent;
+  color: #e8dfd2;
+  font: inherit;
+  font-size: var(--dock-btn-font);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  min-width: 0;
+  transition: background 0.15s, color 0.15s;
+}
+html[data-pet-size="xs"] .dock-btn { padding: 0 2px; border-radius: 6px; gap: 1px; }
+.dock-btn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+.dock-btn.timer {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--dock-timer-font);
+  background: rgba(255, 255, 255, 0.06);
+}
+.dock-btn.timer.running { color: #ffd9d2; background: rgba(201, 79, 61, 0.22); }
+.dock-btn.timer.break { color: #cfe8d8; background: rgba(29, 122, 84, 0.24); }
+.dock-btn.timer.break.running { color: #e4f7ec; background: rgba(29, 122, 84, 0.34); }
+.dock-btn.active { color: #ffd9d2; background: rgba(201, 79, 61, 0.22); }
+.dock-btn.idle[aria-pressed="true"] { color: #e8dfd2; }
+.dock-btn.idle[aria-pressed="false"] { color: #f0c49a; background: rgba(255, 255, 255, 0.05); }
+.dock-btn.gear-btn { padding: 0; }
+.gear-btn svg { display: block; width: var(--dock-gear-size); height: var(--dock-gear-size); }
+
+/* State chip near the character's feet. */
+.pet-state-chip {
+  position: fixed;
+  left: var(--char-center-x, 50%);
+  bottom: calc(var(--shadow-bottom) + 18px);
+  transform: translateX(-50%);
+  font-size: var(--chip-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #d6c8b4;
+  background: rgba(15, 12, 10, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 3px 9px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 11;
+}
+body.dragging .pet-state-chip,
+body.falling .pet-state-chip,
+body.state-visible .pet-state-chip { opacity: 0.9; }

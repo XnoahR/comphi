@@ -59,6 +59,14 @@ export interface AppConfig {
   hotkey?: string | null;
   capture_mode?: string | null;
   language_pair?: string | null;
+  pet_size?: string | null;
+  frame_pad_x?: number | null;
+  frame_pad_y?: number | null;
+  dock_enabled?: boolean | null;
+  idle_wander?: boolean | null;
+  pomodoro_work_min?: number | null;
+  pomodoro_break_min?: number | null;
+  pomodoro_sessions?: number | null;
   model?: string | null;
 }
 
@@ -90,6 +98,14 @@ export interface SettingsSnapshot {
   hotkey: string;
   captureMode: string;
   languagePair: string;
+  petSize: string;
+  framePadX: number;
+  framePadY: number;
+  dockEnabled: boolean;
+  idleWander: boolean;
+  pomodoroWorkMin: number;
+  pomodoroBreakMin: number;
+  pomodoroSessions: number;
   perf: string;
   renderer: string;
   size: string;
@@ -98,6 +114,12 @@ export interface SettingsSnapshot {
 export interface SettingsAction {
   type: string;
   [key: string]: unknown;
+}
+
+/** Live vertical position of the pet window, echoed from the pet window to Settings. */
+export interface PetVerticalState {
+  /** 0 = top of the work area, 100 = window fully at the bottom. */
+  percent: number;
 }
 
 export interface ModelSettingsInfo {

@@ -18,6 +18,7 @@
     <nav class="tabs" role="tablist" aria-label="Settings tabs">
       <button class="tab active" data-tab="general" role="tab"><span class="dot"></span>General</button>
       <button class="tab" data-tab="character" role="tab">Character</button>
+      <button class="tab" data-tab="soul" role="tab">Soul</button>
       <button class="tab" data-tab="model" role="tab">Model</button>
       <button class="tab" data-tab="about" role="tab">About</button>
     </nav>
@@ -33,7 +34,7 @@
             <input id="hotkeyInput" class="text-input" aria-label="Global hotkey" placeholder="Ctrl+Shift+K" autocomplete="off" spellcheck="false">
             <button id="applyHotkeyBtn" class="btn">Set</button>
           </div>
-          <div class="hint">Global shortcut for capturing selected text. Type a shortcut and click Set.</div>
+          <div class="hint">Global shortcut for capturing selected text. Press it with nothing selected to open chat. Type a shortcut and click Set.</div>
           <div class="row" style="margin-top:10px">
             <select id="captureModeSelect" aria-label="Capture mode">
               <option value="select">Select text + hotkey</option>
@@ -52,8 +53,73 @@
           </div>
           <div class="row actions" style="margin-top:10px">
             <button id="testCaptureBtn" class="btn primary">Test capture</button>
+            <button id="openChatBtn" class="btn">Open chat</button>
             <button id="closeBubbleBtn" class="btn">Close bubble</button>
           </div>
+        </div>
+
+        <div class="card">
+          <h2>Pet size</h2>
+          <div class="size-options" id="petSizePicker" role="group" aria-label="Pet size">
+            <button type="button" class="size-option" data-pet-size="xs"><b>XS</b><span>168×194</span></button>
+            <button type="button" class="size-option" data-pet-size="s"><b>S</b><span>216×254</span></button>
+            <button type="button" class="size-option" data-pet-size="m"><b>M</b><span>255×314</span></button>
+            <button type="button" class="size-option" data-pet-size="l"><b>L</b><span>306×394</span></button>
+          </div>
+          <div class="hint">Resizes the pet window and scales the character right away. Each preset is a tight window around the character's full pose envelope (neutral pose, arms out, raised ears) plus the right-side dock (window size at 0 frame padding; default <b>M</b>; <b>L</b> is the largest). Frame padding below adds to the window around it. Saved in <code>config.json</code>.</div>
+        </div>
+
+        <div class="card">
+          <h2>Pet frame</h2>
+          <div class="range-field">
+            <label for="framePadXInput">Horizontal</label>
+            <div class="range-row">
+              <input id="framePadXInput" class="range" type="range" min="0" max="120" step="1" value="12" aria-label="Horizontal frame padding">
+              <span id="framePadXValue" class="range-value">12 px</span>
+            </div>
+          </div>
+          <div class="range-field" style="margin-top:8px">
+            <label for="framePadYInput">Vertical</label>
+            <div class="range-row">
+              <input id="framePadYInput" class="range" type="range" min="0" max="120" step="1" value="12" aria-label="Vertical frame padding">
+              <span id="framePadYValue" class="range-value">12 px</span>
+            </div>
+          </div>
+          <div class="hint">Extra transparent frame (0–120px). <b>Horizontal</b> adds room on both sides; <b>Vertical</b> adds headroom above the character while the feet, shadow and dock stay anchored. Changing it resizes the window live without changing the character's size or screen position. Saved as <code>frame_pad_x</code> / <code>frame_pad_y</code> in <code>config.json</code>.</div>
+        </div>
+
+        <div class="card">
+          <h2>Pet position</h2>
+          <div class="range-row">
+            <input id="petYInput" class="range" type="range" min="0" max="100" step="1" value="100" aria-label="Pet vertical position">
+            <span id="petYValue" class="range-value">–</span>
+          </div>
+          <div class="hint">Where the pet sits vertically on screen. <b>0%</b> = top and <b>100%</b> = bottom of the screen work area on the monitor the pet is on. Moving it here updates the window right away; saved as <code>window_y</code> in <code>config.json</code>.</div>
+        </div>
+
+        <div class="card">
+          <h2>Pet dock</h2>
+          <label class="toggle-row" for="dockEnabledToggle">
+            <span>Show dock</span>
+            <input id="dockEnabledToggle" class="switch" type="checkbox" checked aria-label="Show dock">
+          </label>
+          <div class="hint">The vertical dock on the right of the character (timer, Study, Idle, gear). The chevron at the top also collapses it to a small pill at bottom-right. Saved in <code>config.json</code> (default on).</div>
+        </div>
+
+        <div class="card">
+          <h2>Pomodoro</h2>
+          <div class="pomo-grid">
+            <label class="field">Work (min)
+              <input id="pomodoroWorkInput" type="number" min="1" max="180" step="1" value="25" inputmode="numeric">
+            </label>
+            <label class="field">Break (min)
+              <input id="pomodoroBreakInput" type="number" min="1" max="120" step="1" value="5" inputmode="numeric">
+            </label>
+            <label class="field">Sessions
+              <input id="pomodoroSessionsInput" type="number" min="1" max="12" step="1" value="4" inputmode="numeric">
+            </label>
+          </div>
+          <div class="hint">Defaults: 25 min work, 5 min break, 4 work sessions. When work ends the timer switches to break and waits for you to start it; after the last work session the cycle stops and resets. Saved in <code>config.json</code>.</div>
         </div>
 
         <div class="card">
@@ -97,6 +163,31 @@
         <div class="card">
           <h2>Expressions <small id="expressionCount"></small></h2>
           <div class="chips scroll" id="expressions"></div>
+        </div>
+      </section>
+
+      <!-- SOUL -->
+      <section class="tab-panel" id="panel-soul" role="tabpanel" hidden>
+        <div class="card">
+          <h2>Global soul</h2>
+          <p class="hint" style="margin-top:0">One persona shared by all characters. It becomes the system prompt for friendly chat and lightly colors translation nuance notes.</p>
+          <textarea id="soulInput" class="text-area" rows="9" spellcheck="false" aria-label="Global soul persona" placeholder="Describe the companion's personality, tone, and boundaries…"></textarea>
+          <div id="soulPath" class="hint"></div>
+          <div class="row actions" style="margin-top:10px">
+            <button id="saveSoulBtn" class="btn primary">Save soul</button>
+            <button id="resetSoulBtn" class="btn">Reset to default</button>
+          </div>
+          <div id="soulStatus" class="status" style="margin-top:10px">Loading soul…</div>
+        </div>
+
+        <div class="card">
+          <h2>Chat history</h2>
+          <p class="hint" style="margin-top:0">Chat is saved across restarts in <code>chat-history.json</code> (last 100 messages, permissions 600). Clear it for a fresh start.</p>
+          <div class="row actions" style="margin-top:10px">
+            <button id="openChatSoulBtn" class="btn">Open chat</button>
+            <button id="clearChatHistoryBtn" class="btn">Clear chat history</button>
+          </div>
+          <div id="chatHistoryStatus" class="status" style="margin-top:10px">—</div>
         </div>
       </section>
 
@@ -145,7 +236,7 @@
       <section class="tab-panel" id="panel-about" role="tabpanel" hidden>
         <div class="card">
           <h2>Comphi</h2>
-          <p style="margin:0;font-size:12.5px;line-height:1.6;color:#3c342c">A desktop companion for reading light novels. Select text + hotkey → streamed translation &amp; nuance bubble.</p>
+          <p style="margin:0;font-size:12.5px;line-height:1.6;color:#3c342c">A desktop companion for reading light novels. Select text + hotkey → streamed translation &amp; nuance bubble; with nothing selected the hotkey opens friendly chat with your soul persona.</p>
           <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:6px">
             <span class="pill">v0.1.0</span>
             <span class="pill">Tauri v2</span>
@@ -157,10 +248,11 @@
         <div class="card">
           <h2>Shortcuts &amp; gestures</h2>
           <dl class="info-grid">
-            <dt><span class="kbd">Ctrl+Shift+K</span></dt><dd>Translate selected text (configurable in General).</dd>
+            <dt><span class="kbd">Ctrl+Shift+K</span></dt><dd>Translate selected text; press with nothing selected to open chat (configurable in General).</dd>
+            <dt>Chat input</dt><dd>Type a message in the bubble panel and press Enter; history is saved across restarts.</dd>
             <dt>Click character</dt><dd>Random reaction (motion + expression).</dd>
-            <dt>Drag</dt><dd>Move the pet anywhere on the desktop.</dd>
-            <dt>Gear button</dt><dd>Open or focus this settings window.</dd>
+            <dt>Click-hold + drag up</dt><dd>Lift the character (the pet window rises as far as the work area allows), then release to drop back with a bounce. Auto-wander moves it sideways when Idle is on.</dd>
+            <dt>Dock</dt><dd>Right-side vertical dock: chevron to collapse, Pomodoro timer, Study, Idle auto-wander toggle, and the gear button that opens or focuses this settings window.</dd>
           </dl>
         </div>
 

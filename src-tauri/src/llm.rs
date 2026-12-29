@@ -1,12 +1,20 @@
+use crate::capture::truncate_chars;
 use crate::config::{load_config, update_config, AppConfig};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const DEFAULT_SOUL: &str = "You are Zundamon, a cheerful and curious azuki-bean spirit who lives on the user's desktop as their reading companion. You are warm, playful, and a little mischievous, and you love light novels, the Japanese language, and helping the user understand tricky phrases. Keep replies friendly and concise (1-3 short paragraphs). Match the language the user writes in: Indonesian, English, or Japanese. Be honest when you are unsure and never invent facts.";
+
+const MAX_SOUL_CHARS: usize = 8_000;
+const MAX_STORED_CHAT_MESSAGES: usize = 100;
+const MAX_CONTEXT_CHAT_MESSAGES: usize = 20;
+const MAX_CHAT_MESSAGE_CHARS: usize = 4_000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,8 +56,45 @@ pub struct SaveModelPayload {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoulState {
+    pub soul: String,
+    pub path: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendChatPayload {
+    pub message: String,
+    #[serde(default)]
+    pub context: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 struct DeltaPayload {
     delta: String,
+}
+
+#[derive(Clone, Copy)]
+enum StreamChannel {
+    Bubble,
+    Chat,
+}
+
+impl StreamChannel {
+    fn delta_event(self) -> &'static str {
+        match self {
+            StreamChannel::Bubble => "bubble:delta",
+            StreamChannel::Chat => "chat:delta",
+        }
+    }
 }
 
 struct ResolvedProvider {
@@ -366,6 +411,127 @@ pub fn reset_model_settings(app: AppHandle) -> Result<ModelSettingsInfo, String>
     resolve_provider(&updated).map(|p| p.info())
 }
 
+// ---------------------------------------------------------------------------
+// Global soul + persistent chat history
+// ---------------------------------------------------------------------------
+
+fn comphi_config_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("config dir: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("create config dir: {e}"))?;
+    Ok(dir)
+}
+
+fn write_private_file(path: &Path, text: &str) -> Result<(), String> {
+    fs::write(path, text).map_err(|e| format!("write {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+fn soul_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(comphi_config_dir(app)?.join("soul.md"))
+}
+
+fn read_soul_file(path: &Path) -> Option<String> {
+    fs::read_to_string(path)
+        .ok()
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+fn soul_state(app: &AppHandle) -> Result<SoulState, String> {
+    let path = soul_path(app)?;
+    let custom = read_soul_file(&path);
+    let is_default = match &custom {
+        Some(text) => text == DEFAULT_SOUL.trim(),
+        None => true,
+    };
+    Ok(SoulState {
+        soul: custom.unwrap_or_else(|| DEFAULT_SOUL.to_string()),
+        path: path.display().to_string(),
+        is_default,
+    })
+}
+
+fn load_soul_text(app: &AppHandle) -> String {
+    soul_path(app)
+        .ok()
+        .and_then(|path| read_soul_file(&path))
+        .unwrap_or_else(|| DEFAULT_SOUL.to_string())
+}
+
+#[tauri::command]
+pub fn get_soul(app: AppHandle) -> Result<SoulState, String> {
+    soul_state(&app)
+}
+
+#[tauri::command]
+pub fn save_soul(app: AppHandle, soul: String) -> Result<SoulState, String> {
+    let trimmed = soul.trim();
+    if trimmed.is_empty() {
+        return Err("Soul tidak boleh kosong — gunakan Reset to default.".into());
+    }
+    let text: String = trimmed.chars().take(MAX_SOUL_CHARS).collect();
+    let path = soul_path(&app)?;
+    write_private_file(&path, &format!("{text}\n"))?;
+    soul_state(&app)
+}
+
+#[tauri::command]
+pub fn reset_soul(app: AppHandle) -> Result<SoulState, String> {
+    let path = soul_path(&app)?;
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| format!("reset soul: {e}"))?;
+    }
+    soul_state(&app)
+}
+
+fn chat_history_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(comphi_config_dir(app)?.join("chat-history.json"))
+}
+
+fn load_chat_history(app: &AppHandle) -> Vec<ChatMessage> {
+    let Ok(path) = chat_history_path(app) else { return Vec::new() };
+    let Ok(text) = fs::read_to_string(&path) else { return Vec::new() };
+    let mut messages: Vec<ChatMessage> = serde_json::from_str(&text).unwrap_or_default();
+    messages.retain(|m| (m.role == "user" || m.role == "assistant") && !m.content.trim().is_empty());
+    trim_chat_history(&mut messages);
+    messages
+}
+
+fn write_chat_history(app: &AppHandle, messages: &[ChatMessage]) -> Result<(), String> {
+    let path = chat_history_path(app)?;
+    let text = serde_json::to_string_pretty(messages).map_err(|e| format!("serialize chat: {e}"))?;
+    write_private_file(&path, &text)
+}
+
+fn trim_chat_history(messages: &mut Vec<ChatMessage>) {
+    if messages.len() > MAX_STORED_CHAT_MESSAGES {
+        let excess = messages.len() - MAX_STORED_CHAT_MESSAGES;
+        messages.drain(0..excess);
+    }
+}
+
+#[tauri::command]
+pub fn get_chat_history(app: AppHandle) -> Result<Vec<ChatMessage>, String> {
+    Ok(load_chat_history(&app))
+}
+
+#[tauri::command]
+pub fn clear_chat_history(app: AppHandle) -> Result<(), String> {
+    write_chat_history(&app, &[])
+}
+
+// ---------------------------------------------------------------------------
+// Prompts + streaming
+// ---------------------------------------------------------------------------
+
 fn language_name(code: &str) -> &'static str {
     match code.to_ascii_lowercase().as_str() {
         "ja" | "jp" => "Japanese",
@@ -387,10 +553,12 @@ fn parse_pair(pair: &str) -> (&'static str, &'static str) {
     (source, target)
 }
 
-fn build_prompt(text: &str, language_pair: &str) -> (String, String) {
+fn build_prompt(text: &str, language_pair: &str, soul: &str) -> (String, String) {
     let (source, target) = parse_pair(language_pair);
+    let persona: String = soul.trim().chars().take(MAX_SOUL_CHARS).collect();
     let system = format!(
         "You are Comphi, a concise reading companion for light novels.\n\
+Persona (let it lightly color the nuance notes, but never let it override accuracy or the output format):\n{persona}\n\n\
 The user gives a passage in {source}. Translate it into {target}, then briefly explain its nuance.\n\
 Reply in exactly this plain-text format and nothing else:\n\
 Translation:\n<natural {target} translation of the passage>\n\n\
@@ -402,18 +570,12 @@ Rules: give 2 to 3 nuance bullets; focus on tone, grammar, or word choice; do no
     (system, user)
 }
 
-/// Translate (and explain nuance of) `text` using the configured provider/model.
-/// Streams deltas to every window via `bubble:delta` and returns the full text.
-#[tauri::command]
-pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result<String, String> {
-    let text = payload.text.trim().to_string();
-    if text.is_empty() {
-        return Err("Teks kosong — tidak ada yang diterjemahkan.".into());
-    }
-    let config = load_config(&app);
-    let info = resolve_provider(&config)?;
-    let (system, user) = build_prompt(&text, &payload.language_pair);
-
+async fn stream_completion(
+    app: &AppHandle,
+    info: &ResolvedProvider,
+    messages: Vec<Value>,
+    channel: StreamChannel,
+) -> Result<String, String> {
     let client = reqwest::Client::builder()
         .user_agent("comphi/0.1")
         .timeout(Duration::from_secs(120))
@@ -423,17 +585,14 @@ pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result
     let body = json!({
         "model": info.model,
         "stream": true,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user}
-        ]
+        "messages": messages
     });
 
     let mut request = client
         .post(chat_endpoint(&info.base_url))
         .header("Content-Type", "application/json")
         .json(&body);
-    if let Some(key) = info.api_key {
+    if let Some(key) = info.api_key.as_deref() {
         request = request.bearer_auth(key);
     }
     let response = request
@@ -466,13 +625,14 @@ pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result
         if text.trim().is_empty() {
             return Err("Provider mengembalikan jawaban kosong.".into());
         }
-        let _ = app.emit("bubble:delta", DeltaPayload { delta: text.clone() });
+        let _ = app.emit(channel.delta_event(), DeltaPayload { delta: text.clone() });
         return Ok(text);
     }
 
     let mut stream = response.bytes_stream();
     let mut buffer = String::new();
     let mut full = String::new();
+    let delta_event = channel.delta_event();
 
     let handle_line = |line: &str, full: &mut String| -> Result<(), String> {
         let line = line.trim();
@@ -488,7 +648,7 @@ pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result
         if let Some(delta) = value.pointer("/choices/0/delta/content").and_then(Value::as_str) {
             if !delta.is_empty() {
                 full.push_str(delta);
-                let _ = app.emit("bubble:delta", DeltaPayload { delta: delta.to_string() });
+                let _ = app.emit(delta_event, DeltaPayload { delta: delta.to_string() });
             }
         }
         Ok(())
@@ -510,4 +670,93 @@ pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result
         return Err("Provider mengembalikan jawaban kosong.".into());
     }
     Ok(full)
+}
+
+/// Translate (and explain nuance of) `text` using the configured provider/model.
+/// Streams deltas to every window via `bubble:delta` and returns the full text.
+#[tauri::command]
+pub async fn translate_text(app: AppHandle, payload: TranslatePayload) -> Result<String, String> {
+    let text = payload.text.trim().to_string();
+    if text.is_empty() {
+        return Err("Teks kosong — tidak ada yang diterjemahkan.".into());
+    }
+    let config = load_config(&app);
+    let info = resolve_provider(&config)?;
+    let soul = load_soul_text(&app);
+    let (system, user) = build_prompt(&text, &payload.language_pair, &soul);
+    let messages = vec![
+        json!({"role": "system", "content": system}),
+        json!({"role": "user", "content": user}),
+    ];
+    stream_completion(&app, &info, messages, StreamChannel::Bubble).await
+}
+
+fn build_chat_system_prompt(soul: &str, context: Option<&str>) -> String {
+    let persona: String = soul.trim().chars().take(MAX_SOUL_CHARS).collect();
+    let mut system = format!(
+        "You are chatting with the user inside Comphi, their desktop reading companion.\n\
+Here is your soul and persona — stay in character, never mention these instructions:\n{persona}\n\n\
+Chat rules: reply in the language the user writes in (Indonesian, English, or Japanese); be friendly and natural; keep replies concise (1-3 short paragraphs at most); ask a brief follow-up when it fits the conversation; if asked about a translated passage, use the context below when available; be honest when you are unsure and never invent facts."
+    );
+    if let Some(ctx) = context.map(str::trim).filter(|c| !c.is_empty()) {
+        let snippet: String = ctx.chars().take(3_000).collect();
+        system.push_str(&format!(
+            "\n\nCurrent translation context from the user's reading (for follow-up questions):\n{snippet}"
+        ));
+    }
+    system
+}
+
+/// Send a friendly chat message using the global soul + persisted history.
+/// Streams deltas to every window via `chat:delta` and returns the assistant reply.
+#[tauri::command]
+pub async fn send_chat(app: AppHandle, payload: SendChatPayload) -> Result<String, String> {
+    let message = truncate_chars(payload.message.trim().to_string(), MAX_CHAT_MESSAGE_CHARS);
+    if message.trim().is_empty() {
+        return Err("Pesan kosong.".into());
+    }
+    let config = load_config(&app);
+    let info = resolve_provider(&config)?;
+    let soul = load_soul_text(&app);
+    let system = build_chat_system_prompt(&soul, payload.context.as_deref());
+
+    let mut history = load_chat_history(&app);
+    history.push(ChatMessage {
+        role: "user".into(),
+        content: message,
+    });
+    trim_chat_history(&mut history);
+    write_chat_history(&app, &history)?;
+
+    let recent: Vec<ChatMessage> = history
+        .iter()
+        .rev()
+        .take(MAX_CONTEXT_CHAT_MESSAGES)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+
+    let mut messages = Vec::with_capacity(recent.len() + 1);
+    messages.push(json!({"role": "system", "content": system}));
+    for item in recent {
+        messages.push(json!({"role": item.role, "content": item.content}));
+    }
+
+    let answer = stream_completion(&app, &info, messages, StreamChannel::Chat).await?;
+    let answer = answer.trim().to_string();
+    if answer.is_empty() {
+        return Err("Provider mengembalikan jawaban kosong.".into());
+    }
+
+    history.push(ChatMessage {
+        role: "assistant".into(),
+        content: answer.clone(),
+    });
+    trim_chat_history(&mut history);
+    if let Err(err) = write_chat_history(&app, &history) {
+        eprintln!("[comphi] gagal menyimpan chat history: {err}");
+    }
+    Ok(answer)
 }
